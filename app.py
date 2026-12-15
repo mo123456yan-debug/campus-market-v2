@@ -86,6 +86,27 @@ CREATE TABLE IF NOT EXISTS reviews (
     created_at TEXT NOT NULL,
     UNIQUE(kind, ref_id, from_id)
 );
+CREATE TABLE IF NOT EXISTS shops (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    school_id INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    kind TEXT DEFAULT '美食',                 -- 美食 / 饮品 / 娱乐 / 其他
+    address TEXT DEFAULT '',
+    intro TEXT DEFAULT '',
+    created_by INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'on',        -- on / off
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shop_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    school_id INTEGER NOT NULL DEFAULT 0,
+    stars INTEGER NOT NULL DEFAULT 5,
+    comment TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE(shop_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS ban_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     school_id INTEGER NOT NULL DEFAULT 0,
@@ -926,17 +947,120 @@ def home():
 @app.route("/third")
 def third():
     db = get_db()
-    rows = db.execute("SELECT * FROM partners WHERE status='online' "
-                      "ORDER BY weight ASC, clicks DESC, id DESC").fetchall()
-    groups = {}
-    for r in rows:
-        groups.setdefault(r["subcat"] or "其他服务", []).append(r)
+    # 取消分类：完全按后端管理员设定的顺序（weight 越小越靠前，同权重按上线时间）展示
+    items = db.execute("SELECT * FROM partners WHERE status='online' "
+                       "ORDER BY weight ASC, id ASC").fetchall()
     # 登录用户自己的入驻状态，避免“申请了却看不到任何反馈”
     mine = None
     if g.user:
         mine = db.execute("SELECT * FROM partners WHERE user_id=? ORDER BY id DESC LIMIT 1",
                           (g.user["id"],)).fetchone()
-    return render_template("third.html", groups=groups, total=len(rows), mine=mine)
+    return render_template("third.html", items=items, total=len(items), mine=mine)
+
+
+# ============ 校园周边：店铺 + 五星评价 ============
+SHOP_KINDS = ["美食", "饮品", "娱乐", "其他"]
+
+
+def shop_list(sid):
+    """某校的店铺，按综合星级、评价数排序（无评价排在最后，按新→旧）。"""
+    return get_db().execute(
+        "SELECT s.*, u.nickname AS creator, "
+        "  (SELECT COUNT(*) FROM shop_reviews r WHERE r.shop_id=s.id) AS n, "
+        "  (SELECT AVG(stars) FROM shop_reviews r WHERE r.shop_id=s.id) AS avg_stars "
+        "FROM shops s LEFT JOIN users u ON u.id=s.created_by "
+        "WHERE s.status='on' AND (?=0 OR s.school_id=?) "
+        "ORDER BY (avg_stars IS NULL), avg_stars DESC, n DESC, s.id DESC",
+        (sid, sid)).fetchall()
+
+
+def shop_stat(sid):
+    row = get_db().execute(
+        "SELECT COUNT(*) n, AVG(stars) a FROM shop_reviews WHERE shop_id=?", (sid,)).fetchone()
+    n = row["n"] or 0
+    a = round((row["a"] or 0) * 20) / 20 if n else 0  # 保留两位（0.05 精度）
+    score = round((row["a"] or 0) * 20) if n else 0   # 综合评级（百分制，与信用分同口径）
+    return {"n": n, "avg": round(row["a"] or 0, 2) if n else 0, "score": score}
+
+
+@app.route("/shops")
+def shops():
+    db = get_db()
+    cur = current_school(g.user) if g.user else None
+    sid = cur["id"] if cur else 0
+    items = shop_list(sid)
+    return render_template("shops.html", items=items, cur=cur, kinds=SHOP_KINDS, stat=shop_stat)
+
+
+@app.route("/shops/new", methods=["GET", "POST"])
+@login_required
+def shop_new():
+    db = get_db()
+    cur = current_school(g.user)
+    if not cur:
+        flash("请先选择所在学校", "error")
+        return redirect(url_for("my_schools"))
+    if request.method == "POST":
+        name = (request.form.get("name") or "").strip()
+        kind = (request.form.get("kind") or "美食").strip()
+        address = (request.form.get("address") or "").strip()
+        intro = (request.form.get("intro") or "").strip()
+        if not (2 <= len(name) <= 30):
+            flash("店铺名称需 2-30 个字", "error")
+            return redirect(url_for("shop_new"))
+        if kind not in SHOP_KINDS:
+            kind = "其他"
+        dup = db.execute("SELECT id FROM shops WHERE school_id=? AND name=?",
+                         (cur["id"], name)).fetchone()
+        if dup:
+            flash("该店铺已存在，去它的页面发表评价即可", "error")
+            return redirect(url_for("shop_detail", sid=dup["id"]))
+        db.execute("INSERT INTO shops (school_id,name,kind,address,intro,created_by,status,created_at)"
+                   " VALUES (?,?,?,?,?,?,'on',?)",
+                   (cur["id"], name, kind, address[:60], intro[:200], g.user["id"], now()))
+        db.commit()
+        flash("已添加「" + name + "」，欢迎发表第一条评价", "ok")
+        return redirect(url_for("shop_detail", sid=db.execute(
+            "SELECT id FROM shops WHERE school_id=? AND name=?", (cur["id"], name)).fetchone()["id"]))
+    return render_template("shop_new.html", cur=cur, kinds=SHOP_KINDS)
+
+
+@app.route("/shops/<int:sid>", methods=["GET", "POST"])
+def shop_detail(sid):
+    db = get_db()
+    shop = db.execute("SELECT s.*, u.nickname AS creator FROM shops s "
+                      "LEFT JOIN users u ON u.id=s.created_by WHERE s.id=?", (sid,)).fetchone()
+    if not shop or shop["status"] != "on":
+        abort(404)
+    if request.method == "POST":
+        if not g.user:
+            return redirect(url_for("login", next=request.path))
+        stars = request.form.get("stars", "5")
+        try:
+            stars = max(1, min(5, int(stars)))
+        except (TypeError, ValueError):
+            stars = 5
+        comment = (request.form.get("comment") or "").strip()[:500]
+        if len(comment) < 2:
+            flash("说两句再提交吧（至少 2 个字）", "error")
+            return redirect(url_for("shop_detail", sid=sid))
+        # 一人一店一评：再次提交即更新，避免刷分
+        db.execute("INSERT INTO shop_reviews (shop_id,user_id,school_id,stars,comment,created_at)"
+                   " VALUES (?,?,?,?,?,?) ON CONFLICT(shop_id,user_id) DO UPDATE SET"
+                   " stars=excluded.stars, comment=excluded.comment, created_at=excluded.created_at",
+                   (sid, g.user["id"], shop["school_id"], stars, comment, now()))
+        db.commit()
+        flash("评价已发布", "ok")
+        return redirect(url_for("shop_detail", sid=sid))
+
+    rows = db.execute("SELECT r.*, u.nickname, u.avatar FROM shop_reviews r "
+                      "JOIN users u ON u.id=r.user_id WHERE r.shop_id=? "
+                      "ORDER BY r.id DESC LIMIT 200", (sid,)).fetchall()
+    mine = None
+    if g.user:
+        mine = db.execute("SELECT * FROM shop_reviews WHERE shop_id=? AND user_id=?",
+                          (sid, g.user["id"])).fetchone()
+    return render_template("shop.html", shop=shop, rows=rows, stat=shop_stat(sid), mine=mine)
 
 
 @app.route("/third/<int:pid>/go")
@@ -2804,6 +2928,8 @@ def admin():
                            "FROM categories c ORDER BY (c.ctype='fixed') DESC, c.weight ASC, c.id").fetchall(),
         "partners": db.execute("SELECT p.*, u.nickname FROM partners p JOIN users u ON u.id=p.user_id "
                                "WHERE p.status='pending' ORDER BY p.id DESC").fetchall(),
+        "partners_online": db.execute("SELECT p.*, u.nickname FROM partners p JOIN users u ON u.id=p.user_id "
+                                      "WHERE p.status='online' ORDER BY p.weight ASC, p.id ASC").fetchall(),
         "withdraws": db.execute("SELECT w.*, u.nickname FROM withdrawals w JOIN users u ON u.id=w.user_id "
                                 "WHERE w.status='pending' ORDER BY w.id DESC").fetchall(),
         "users": db.execute("SELECT u.*, s.name AS school_name FROM users u "
@@ -2891,6 +3017,32 @@ def admin_audit(kind, oid):
     db.commit()
     flash("已处理", "ok")
     return redirect(request.referrer or url_for("admin"))
+
+
+@app.route("/admin/partner/<int:pid>/move", methods=["POST"])
+@admin_required
+def admin_partner_move(pid):
+    """拓展功能排序：上移/下移，直接体现在 /third 的展示顺序（不再有分类）。"""
+    db = get_db()
+    direction = request.form.get("dir", "up")
+    rows = db.execute("SELECT id FROM partners WHERE status='online' "
+                      "ORDER BY weight ASC, id ASC").fetchall()
+    ids = [r["id"] for r in rows]
+    if pid not in ids:
+        flash("该服务不在线，无需排序", "error")
+        return redirect(url_for("admin", tab="partners"))
+    i = ids.index(pid)
+    j = i - 1 if direction == "up" else i + 1
+    if j < 0 or j >= len(ids):
+        flash("已经到头了", "error")
+        return redirect(url_for("admin", tab="partners"))
+    ids[i], ids[j] = ids[j], ids[i]
+    # 重新编号 weight=10,20,30… 保证顺序稳定可复现
+    for n, sid_ in enumerate(ids, start=1):
+        db.execute("UPDATE partners SET weight=? WHERE id=?", (n * 10, sid_))
+    db.commit()
+    flash("顺序已更新", "ok")
+    return redirect(url_for("admin", tab="partners"))
 
 
 @app.route("/admin/cat/save", methods=["POST"])

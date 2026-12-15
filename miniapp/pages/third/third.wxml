@@ -1,16 +1,23 @@
 <view class="wrap">
   <view class="h1">拓展功能</view>
-  <view class="muted mb">校内第三方服务入口，点击复制链接后在浏览器打开。平台不对其服务质量与资金安全负责。</view>
+  <view class="muted mb">校内第三方服务入口，点击复制链接后在浏览器打开。顺序由管理员后台设定，平台不对其服务质量与资金安全负责。</view>
 
-  <view class="grid">
-    <view wx:for="{{items}}" wx:key="id" class="pcard" data-i="{{index}}" bindtap="open">
-      <view class="pico">{{item.first}}</view>
-      <view class="pname">{{item.name}}</view>
-      <view class="pintro">{{item.intro || '点击进入'}}</view>
-      <view class="ptag">{{item.subcat}}</view>
+  <view class="tlist">
+    <view wx:for="{{items}}" wx:key="id" class="trow" data-i="{{index}}" bindtap="open">
+      <view class="tno">{{index + 1}}</view>
+      <view class="tmain">
+        <view class="tname">{{item.name}}</view>
+        <view class="tintro">{{item.intro || '点击进入'}}</view>
+      </view>
+      <view class="tgo">›</view>
     </view>
   </view>
   <view wx:if="{{!items.length}}" class="empty">还没有上线的第三方服务</view>
+
+  <view class="card mt" bindtap="shop">
+    <view class="title">校园周边 · 吃喝玩乐评价</view>
+    <view class="muted mt8">给周边店铺打分写评价，看真实综合星级再去消费。</view>
+  </view>
 
   <view class="card mt" bindtap="apply">
     <view class="title">我要接入一个校内服务</view>

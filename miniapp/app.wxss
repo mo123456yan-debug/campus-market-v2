@@ -1,19 +1,25 @@
-page { background: #f5f5f5; color: #1a1a1a; font-size: 28rpx; }
+/* 字号等级：根节点 class 设置 --fs，页面内所有字号按 calc(Nrpx * var(--fs,1)) 缩放 */
+.fs-s { --fs: 0.9; }
+.fs-m { --fs: 1; }
+.fs-l { --fs: 1.15; }
+.fs-xl { --fs: 1.32; }
+
+page { background: #f5f5f5; color: #1a1a1a; font-size: calc(28rpx * var(--fs, 1)); }
 .wrap { padding: 20rpx 24rpx 40rpx; }
 .card { background: #fff; border-radius: 16rpx; padding: 24rpx; margin-bottom: 20rpx; }
 .row { display: flex; align-items: center; }
 .between { display: flex; align-items: center; justify-content: space-between; }
-.muted { color: #8a8a8a; font-size: 24rpx; }
-.tag { display: inline-block; font-size: 22rpx; color: #666; background: #f0f0f0; border-radius: 6rpx; padding: 2rpx 10rpx; margin-right: 10rpx; }
+.muted { color: #8a8a8a; font-size: calc(24rpx * var(--fs, 1)); }
+.tag { display: inline-block; font-size: calc(22rpx * var(--fs, 1)); color: #666; background: #f0f0f0; border-radius: 6rpx; padding: 2rpx 10rpx; margin-right: 10rpx; }
 .tag.money { color: #c0392b; background: #fdecea; }
-.title { font-size: 30rpx; font-weight: 600; }
-.body { font-size: 28rpx; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
-.btn { background: #1a1a1a; color: #fff; border-radius: 40rpx; padding: 18rpx 0; text-align: center; font-size: 28rpx; }
+.title { font-size: calc(30rpx * var(--fs, 1)); font-weight: 600; }
+.body { font-size: calc(28rpx * var(--fs, 1)); line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
+.btn { background: #1a1a1a; color: #fff; border-radius: 40rpx; padding: 18rpx 0; text-align: center; font-size: calc(28rpx * var(--fs, 1)); }
 .btn.plain { background: #fff; color: #1a1a1a; border: 1rpx solid #ddd; }
-.btn.small { padding: 8rpx 24rpx; font-size: 24rpx; border-radius: 30rpx; }
+.btn.small { padding: 8rpx 24rpx; font-size: calc(24rpx * var(--fs, 1)); border-radius: 30rpx; }
 .btn.gray { background: #eee; color: #666; }
 .btn[disabled] { opacity: .45; }
-.input { background: #f7f7f7; border-radius: 10rpx; padding: 20rpx; font-size: 28rpx; }
+.input { background: #f7f7f7; border-radius: 10rpx; padding: 20rpx; font-size: calc(28rpx * var(--fs, 1)); }
 .divider { height: 1rpx; background: #eee; margin: 20rpx 0; }
-.empty { text-align: center; color: #999; font-size: 26rpx; padding: 80rpx 0; }
+.empty { text-align: center; color: #999; font-size: calc(26rpx * var(--fs, 1)); padding: 80rpx 0; }
 .price { color: #c0392b; font-weight: 600; }

@@ -54,7 +54,27 @@ CREATE TABLE IF NOT EXISTS users (
     status TEXT NOT NULL DEFAULT 'active',    -- active / banned
     realname TEXT DEFAULT '', phone TEXT DEFAULT '',
     wx_openid TEXT DEFAULT '', wx_unionid TEXT DEFAULT '', pwd_set INTEGER NOT NULL DEFAULT 1,
+    avatar TEXT DEFAULT '', signature TEXT DEFAULT '',
+    school_id INTEGER NOT NULL DEFAULT 0,
+    muted_until TEXT DEFAULT '', ban_reason TEXT DEFAULT '',
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS schools (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'on',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ban_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    school_id INTEGER NOT NULL DEFAULT 0,
+    partner_id INTEGER NOT NULL,
+    target_id INTEGER NOT NULL,
+    reason TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending / approved / rejected
+    admin_id INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    handled_at TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS api_tokens (
     token TEXT PRIMARY KEY,
@@ -84,6 +104,8 @@ CREATE TABLE IF NOT EXISTS contents (
     status TEXT NOT NULL DEFAULT 'open',      -- open / closed / archived
     views INTEGER NOT NULL DEFAULT 0,
     bumped_at TEXT DEFAULT '',
+    school_id INTEGER NOT NULL DEFAULT 0,
+    del_reason TEXT DEFAULT '',
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS trade_items (
@@ -113,7 +135,9 @@ CREATE TABLE IF NOT EXISTS help_req (
     quota INTEGER NOT NULL DEFAULT 1,
     taken INTEGER NOT NULL DEFAULT 0,
     deadline TEXT DEFAULT '',
-    escrowed INTEGER NOT NULL DEFAULT 0
+    escrowed INTEGER NOT NULL DEFAULT 0,
+    amount_total REAL NOT NULL DEFAULT 0,
+    settled REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -274,8 +298,18 @@ def migrate(conn):
         return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
     add = {
         "users": [("wx_openid", "TEXT DEFAULT ''"), ("wx_unionid", "TEXT DEFAULT ''"),
-                  ("pwd_set", "INTEGER NOT NULL DEFAULT 1")],
-        "contents": [("bumped_at", "TEXT DEFAULT ''")],
+                  ("pwd_set", "INTEGER NOT NULL DEFAULT 1"),
+                  ("avatar", "TEXT DEFAULT ''"),
+                  ("signature", "TEXT DEFAULT ''"),
+                  ("school_id", "INTEGER NOT NULL DEFAULT 0"),
+                  ("muted_until", "TEXT DEFAULT ''"),
+                  ("ban_reason", "TEXT DEFAULT ''")],
+        "contents": [("bumped_at", "TEXT DEFAULT ''"),
+                     ("school_id", "INTEGER NOT NULL DEFAULT 0"),
+                     ("del_reason", "TEXT DEFAULT ''")],
+        "help_req": [("amount_total", "REAL NOT NULL DEFAULT 0"),
+                     ("settled", "REAL NOT NULL DEFAULT 0")],
+        "partners": [("school_id", "INTEGER NOT NULL DEFAULT 0")],
         "messages": [("card", "TEXT DEFAULT ''")],
     }
     for table, items in add.items():
@@ -284,6 +318,32 @@ def migrate(conn):
             if name not in have:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
     conn.commit()
+
+    # 寻物 / 二手求购 并入求助：历史内容改挂求助，分类归档（幂等）
+    try:
+        merge_to = conn.execute("SELECT id FROM categories WHERE name='求助'").fetchone()
+        if merge_to:
+            for nm in ("寻物", "二手求购"):
+                row = conn.execute("SELECT id FROM categories WHERE name=? AND status='on'", (nm,)).fetchone()
+                if row:
+                    conn.execute("UPDATE contents SET cat_id=?, form='help' WHERE cat_id=?",
+                                 (merge_to[0], row[0]))
+                    conn.execute("UPDATE categories SET status='archived', visible=0 WHERE id=?", (row[0],))
+        # 老用户只有学校文本，补 school_id 并登记 schools
+        for u in conn.execute("SELECT id, school FROM users WHERE IFNULL(school,'')<>'' "
+                              "AND IFNULL(school_id,0)=0").fetchall():
+            sid = conn.execute("SELECT id FROM schools WHERE name=?", (u[1],)).fetchone()
+            if not sid:
+                conn.execute("INSERT OR IGNORE INTO schools (name,status,created_at) VALUES (?,'on',?)",
+                             (u[1], datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+                sid = conn.execute("SELECT id FROM schools WHERE name=?", (u[1],)).fetchone()
+            conn.execute("UPDATE users SET school_id=? WHERE id=?", (sid[0], u[0]))
+        # 老内容补齐学校归属（跟随发布人）
+        conn.execute("UPDATE contents SET school_id=(SELECT school_id FROM users WHERE users.id=contents.user_id)"
+                     " WHERE IFNULL(school_id,0)=0")
+        conn.commit()
+    except sqlite3.Error:
+        conn.rollback()
 
 
 def init_db():
@@ -364,7 +424,9 @@ def inject():
             "WHERE m.is_read=0 AND m.sender_id<>? AND (c.user_a=? OR c.user_b=?)",
             (g.user["id"], g.user["id"], g.user["id"])).fetchone()["c"]
     return {"FORMS": FORMS, "CONDITIONS": CONDITIONS, "FEE_PCT": int(FEE_RATE * 100),
-            "unread_total": unread, "now_str": now()}
+            "unread_total": unread, "now_str": now(), "roles": ROLES,
+            "muted": is_muted(g.get("user")),
+            "can_mod": bool(g.get("user")) and g.user["role"] in ("admin", "partner")}
 
 
 # ============ 资金 ============
@@ -442,6 +504,86 @@ def platform_out(amount, kind, ref=""):
     db.execute("UPDATE wallets SET available = available - ? WHERE user_id=?", (round(amount, 2), PLATFORM))
     db.commit()
     wlog(PLATFORM, "out", amount, kind, ref)
+
+
+# ============ 配置 / 权限 / 风控 ============
+ROLES = {"student": "学生", "partner": "合伙人", "admin": "管理员"}
+
+
+def get_setting(k, default=""):
+    row = get_db().execute("SELECT v FROM settings WHERE k=?", (k,)).fetchone()
+    return (row["v"] if row and row["v"] is not None else default)
+
+
+def set_setting(k, v):
+    db = get_db()
+    db.execute("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+    db.commit()
+
+
+def auto_audit_for(form):
+    """自动审批：总开关 + 按表单类型排除"""
+    if get_setting("auto_audit_on", "1") != "1":
+        return False
+    off = {x.strip() for x in get_setting("auto_audit_off_forms", "").split(",") if x.strip()}
+    return form not in off
+
+
+def is_muted(u):
+    return bool(u and u["muted_until"] and u["muted_until"] > now())
+
+
+def school_id_by_name(db, name):
+    """按学校名取 id，没有就建一个"""
+    name = (name or "").strip()
+    if not name:
+        return 0
+    row = db.execute("SELECT id FROM schools WHERE name=?", (name,)).fetchone()
+    if row:
+        return row["id"]
+    db.execute("INSERT INTO schools (name,status,created_at) VALUES (?,'on',?)", (name, now()))
+    db.commit()
+    return db.execute("SELECT id FROM schools WHERE name=?", (name,)).fetchone()["id"]
+
+
+def avatar_of(u):
+    """头像：外链 URL 或本地上传文件名二选一"""
+    if not u:
+        return ""
+    a = (u["avatar"] if "avatar" in u.keys() else "") or ""
+    if a.startswith("http://") or a.startswith("https://"):
+        return a
+    if a:
+        return url_for("static", filename="uploads/" + a)
+    return ""
+
+
+@app.template_filter("avatar_url")
+def avatar_url(u):
+    return avatar_of(u)
+
+
+@app.template_filter("initial")
+def initial(name):
+    return (name or "?")[0]
+
+
+def reputation(uid):
+    """综合信用：完成量加分，纠纷与关闭扣分，40 分保底"""
+    db = get_db()
+    trade = db.execute("SELECT COUNT(*) c, IFNULL(SUM(amount),0) s FROM orders "
+                       "WHERE status='done' AND (seller_id=? OR buyer_id=?)", (uid, uid)).fetchone()
+    help_done = db.execute("SELECT COUNT(*) c FROM help_orders ho JOIN contents c ON c.id=ho.content_id "
+                           "WHERE ho.status='done' AND ho.helper_id=?", (uid,)).fetchone()
+    disputes = db.execute("SELECT COUNT(*) c FROM orders o JOIN contents c ON c.id=o.content_id "
+                          "WHERE c.user_id=? AND o.status IN ('refunding','refunded')", (uid,)).fetchone()
+    appeals = db.execute("SELECT COUNT(*) c FROM help_orders ho JOIN contents c ON c.id=ho.content_id "
+                         "WHERE c.user_id=? AND ho.status='closed'", (uid,)).fetchone()
+    score = max(40, min(100, 100 - 10 * (disputes["c"] + appeals["c"])))
+    return {"trade": trade["c"], "gmv": round(trade["s"] or 0, 2), "help": help_done["c"],
+            "disputes": disputes["c"], "score": score,
+            "level": ("优秀" if score >= 95 else "良好" if score >= 85 else
+                      "一般" if score >= 70 else "待观察")}
 
 
 # ============ 支付 ============
@@ -543,6 +685,26 @@ def sweep():
     for h in db.execute("SELECT * FROM help_orders WHERE status='submitted'").fetchall():
         if h["submitted_at"] and h["submitted_at"] < (t - timedelta(hours=AUTO_CONFIRM_HOURS)).strftime("%Y-%m-%d %H:%M:%S"):
             finish_help(h["id"], auto=True)
+    # 悬赏到期未接满 → 剩余托管原路退回发布者
+    for h in db.execute("SELECT h.*, c.user_id AS owner_id, c.title, c.id AS cid "
+                        "FROM help_req h JOIN contents c ON c.id=h.content_id "
+                        "WHERE h.escrowed=1 AND IFNULL(h.deadline,'')<>''").fetchall():
+        if h["deadline"] >= t.strftime("%Y-%m-%d %H:%M:%S"):
+            continue
+        active = db.execute("SELECT COUNT(*) c FROM help_orders WHERE content_id=? "
+                            "AND status IN ('working','submitted')", (h["cid"],)).fetchone()["c"]
+        if active:
+            continue
+        refund = round((h["amount_total"] or 0) - (h["settled"] or 0), 2)
+        db.execute("UPDATE help_req SET escrowed=0 WHERE content_id=?", (h["cid"],))
+        db.execute("UPDATE contents SET status='closed' WHERE id=?", (h["cid"],))
+        db.commit()
+        if refund > 0:
+            platform_out(refund, "悬赏到期退回", f"help:{h['cid']}")
+            credit(h["owner_id"], refund, "悬赏未接满退回", f"help:{h['cid']}")
+            notify(h["owner_id"], "notice", "悬赏已退回",
+                   f"「{h['title'][:16]}」截止 {h['deadline'][:10]} 未被接满，¥{refund:.2f} 已退回余额。",
+                   f"c:{h['cid']}")
     # 还价 24h 过期
     for f in db.execute("SELECT * FROM offers WHERE status='open'").fetchall():
         if f["expire_at"] and f["expire_at"] < t.strftime("%Y-%m-%d %H:%M:%S"):
@@ -565,7 +727,7 @@ def home():
                       "AND (ctype='fixed' OR visible=1) "
                       "ORDER BY (ctype='fixed') DESC, weight ASC, id ASC").fetchall()
     cur = None
-    sql = ("SELECT c.*, u.nickname, u.college, cat.name AS cat_name "
+    sql = ("SELECT c.*, u.nickname, u.college, u.avatar, cat.name AS cat_name "
            "FROM contents c JOIN users u ON u.id=c.user_id "
            "JOIN categories cat ON cat.id=c.cat_id "
            "WHERE c.audit='online' AND c.status='open'")
@@ -702,24 +864,29 @@ def _uniq_username(db, base):
     return base + uuid.uuid4().hex[:4]
 
 
-def wx_login_user(openid, unionid, nickname):
-    """openid 已存在则直接登录，否则用微信名建号（无密码，可稍后设置）"""
+def wx_login_user(openid, unionid, nickname, avatar=""):
+    """openid 已存在则直接登录，否则用微信昵称/头像建号（无密码，可稍后设置）"""
     db = get_db()
     u = db.execute("SELECT * FROM users WHERE wx_openid=?", (openid,)).fetchone()
     if not u:
         nick = (nickname or "微信用户").strip()[:20] or "微信用户"
         cur = db.execute(
             "INSERT INTO users (username,nickname,password_hash,school,college,role,status,"
-            "realname,phone,wx_openid,wx_unionid,pwd_set,created_at)"
-            " VALUES (?,?,?,?,?,'student','active','','',?,?,0,?)",
+            "realname,phone,wx_openid,wx_unionid,pwd_set,avatar,created_at)"
+            " VALUES (?,?,?,?,?,'student','active','','',?,?,0,?,?)",
             (_uniq_username(db, nick), nick, generate_password_hash(uuid.uuid4().hex),
-             "甘肃中医药大学", "", openid, unionid or "", now()))
+             "甘肃中医药大学", "", openid, unionid or "", (avatar or "")[:300], now()))
         db.commit()
         ensure_wallet(cur.lastrowid)
         u = db.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
-    elif unionid and not u["wx_unionid"]:
-        db.execute("UPDATE users SET wx_unionid=? WHERE id=?", (unionid, u["id"]))
-        db.commit()
+    else:
+        if unionid and not u["wx_unionid"]:
+            db.execute("UPDATE users SET wx_unionid=? WHERE id=?", (unionid, u["id"]))
+            db.commit()
+        # 用户没自改头像时跟随微信头像
+        if avatar and not u["avatar"]:
+            db.execute("UPDATE users SET avatar=? WHERE id=?", (avatar[:300], u["id"]))
+            db.commit()
     session.clear()
     session["uid"] = u["id"]
     return u
@@ -765,7 +932,7 @@ def wechat_callback():
         flash(f"微信接口异常：{e}", "error")
         return redirect(url_for("login"))
     u = wx_login_user(tok["openid"], info.get("unionid") or tok.get("unionid", ""),
-                      info.get("nickname") or "")
+                      info.get("nickname") or "", info.get("headimgurl") or "")
     flash(f"微信登录成功，欢迎 {u['nickname']}", "ok")
     return redirect(session.pop("wx_next", url_for("home")))
 
@@ -811,14 +978,44 @@ def publish_form(cid):
             f.save(os.path.join(UPLOAD_DIR, name))
             cover = name
 
+        if is_muted(g.user):
+            flash(f"你已被禁言至 {g.user['muted_until']}，暂时不能发布", "error")
+            return redirect(url_for("home"))
+
         if len(body) < 4:
             flash("正文至少写 4 个字", "error")
             return redirect(request.url)
 
+        # ---- 求助 / 代取：人数 × 单人报酬 = 应付总额，发布即托管 ----
+        help_quota, help_unit, help_total, help_deadline = 1, 0.0, 0.0, ""
+        if cat["form"] == "help":
+            try:
+                help_quota = max(1, int(request.form.get("quota", "1") or 1))
+            except ValueError:
+                help_quota = 1
+            try:
+                help_unit = round(float(request.form.get("reward", "0") or 0), 2)
+            except ValueError:
+                help_unit = 0.0
+            if help_unit < 0:
+                help_unit = 0.0
+            help_total = round(help_unit * help_quota, 2)
+            d = (request.form.get("deadline") or "").strip()
+            help_deadline = (d + " 23:59:59") if len(d) == 10 else ""
+            if help_total > 0:
+                w = ensure_wallet(g.user["id"])
+                if round(w["available"], 2) + 1e-9 < help_total:
+                    flash(f"需要先托管 ¥{help_total:.2f}（{help_quota} 人 × ¥{help_unit:.2f}），"
+                          f"当前余额 ¥{w['available']:.2f}，请先充值", "error")
+                    return redirect(url_for("wallet"))
+
+        audit = "online" if auto_audit_for(cat["form"]) else "pending"
+        sid = g.user["school_id"] or school_id_by_name(db, g.user["school"])
+
         cur = db.execute(
-            "INSERT INTO contents (user_id,cat_id,form,title,body,cover,contact,audit,status,views,created_at)"
-            " VALUES (?,?,?,?,?,?,?,'pending','open',0,?)",
-            (g.user["id"], cid, cat["form"], title, body, cover, contact, now()))
+            "INSERT INTO contents (user_id,cat_id,form,title,body,cover,contact,audit,status,views,school_id,created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,'open',0,?,?)",
+            (g.user["id"], cid, cat["form"], title, body, cover, contact, audit, sid, now()))
         cont_id = cur.lastrowid
 
         if cat["form"] == "trade":
@@ -851,23 +1048,28 @@ def publish_form(cid):
                            (cont_id, "默认", price, max(1, stock)))
 
         elif cat["form"] == "help":
-            reward = request.form.get("reward", "")
-            try:
-                reward = float(reward) if reward else 0
-            except ValueError:
-                reward = 0
-            quota = max(1, int(request.form.get("quota", "1") or 1))
-            db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed)"
-                       " VALUES (?,?,?,0,?,0)",
-                       (cont_id, reward, quota, request.form.get("deadline", "")))
+            escrowed = 0
+            if help_total > 0:
+                if not debit(g.user["id"], help_total, "悬赏托管", f"help:{cont_id}"):
+                    db.rollback()
+                    flash("余额不足，发布未生效", "error")
+                    return redirect(url_for("wallet"))
+                platform_in(help_total, "悬赏托管入账", f"help:{cont_id}")
+                escrowed = 1
+            db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed,amount_total,settled)"
+                       " VALUES (?,?,?,0,?,?,?,0)",
+                       (cont_id, help_unit, help_quota, help_deadline, escrowed, help_total))
+            if help_total > 0:
+                notify(g.user["id"], "notice", "悬赏已托管",
+                       f"「{title[:16]}」已托管 ¥{help_total:.2f}（{help_quota} 人 × ¥{help_unit:.2f}）。"
+                       f"截止 {help_deadline[:10] or '未设置'}，到期未被接满将全额退回余额。", f"c:{cont_id}")
 
         db.commit()
-        flash("已提交，等待审核", "ok")
-        if cat["form"] == "help" and float(request.form.get("reward", "0") or 0) > 0:
-            return redirect(url_for("help_escrow", cid=cont_id))
-        return redirect(url_for("me"))
+        flash("已发布，正在展示" if audit == "online" else "已提交，等待审核", "ok")
+        return redirect(url_for("content_detail", cid=cont_id))
 
-    return render_template("publish_form.html", cat=cat)
+    return render_template("publish_form.html", cat=cat, wal=ensure_wallet(g.user["id"]),
+                           dl=(datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d"))
 
 
 @app.route("/help/<int:cid>/escrow", methods=["GET", "POST"])
@@ -882,7 +1084,7 @@ def help_escrow(cid):
         return redirect(url_for("content_detail", cid=cid))
     if request.method == "POST":
         channel = request.form.get("channel", "wechat")
-        reward = h["reward"]
+        reward = round((h["reward"] or 0) * max(1, h["quota"] or 1), 2)
         if channel == "balance":
             if not debit(g.user["id"], reward, "悬赏托管", f"help:{cid}"):
                 flash("余额不足，请先充值或换用微信/支付宝", "error")
@@ -890,11 +1092,12 @@ def help_escrow(cid):
             platform_in(reward, "悬赏托管入账", f"help:{cid}")
         else:
             platform_in(reward, "悬赏托管入账(渠道)", f"help:{cid}")
-        db.execute("UPDATE help_req SET escrowed=1 WHERE content_id=?", (cid,))
+        db.execute("UPDATE help_req SET escrowed=1, amount_total=? WHERE content_id=?", (reward, cid))
         db.commit()
         flash("报酬已托管，审核通过后将公开招募", "ok")
         return redirect(url_for("content_detail", cid=cid))
-    return render_template("pay.html", title="托管悬赏报酬", amount=h["reward"],
+    total = round((h["reward"] or 0) * max(1, h["quota"] or 1), 2)
+    return render_template("pay.html", title="托管悬赏报酬", amount=total,
                            action=url_for("help_escrow", cid=cid), back=url_for("content_detail", cid=cid))
 
 
@@ -963,14 +1166,19 @@ def content_detail(cid):
                 "SELECT f.*, u.nickname FROM offers f JOIN users u ON u.id=f.from_id "
                 "WHERE f.content_id=? AND f.status='open' ORDER BY f.price " + ("DESC" if c["form"] == "help" else "ASC"),
                 (cid,)).fetchall()
+    author = db.execute("SELECT * FROM users WHERE id=?", (c["user_id"],)).fetchone()
     return render_template("detail.html", c=c, skus=skus, h=h, hos=hos, owner=owner,
-                           comments=comments, scope=scope, ostate=ostate, open_offers=open_offers)
+                           comments=comments, scope=scope, ostate=ostate, open_offers=open_offers,
+                           author=author, arep=reputation(c["user_id"]))
 
 
 @app.route("/content/<int:cid>/comment", methods=["POST"])
 @login_required
 def comment(cid):
     body = request.form.get("body", "").strip()
+    if is_muted(g.user):
+        flash(f"你已被禁言至 {g.user['muted_until']}，暂时不能评论", "error")
+        return redirect(url_for("content_detail", cid=cid))
     if body:
         db = get_db()
         db.execute("INSERT INTO comments (content_id,user_id,body,created_at) VALUES (?,?,?,?)",
@@ -1272,14 +1480,18 @@ def offer_accept(oid):
         flash("名额已满，无法成交", "error")
         return back
     already = round(h["reward"], 2) if h["escrowed"] else 0.0
-    delta = round(f["price"] - already, 2)
+    unit = round(f["price"], 2)
+    quota = max(1, h["quota"] or 1)
+    delta = round((unit - already) * quota, 2)
     if delta > 0:
         w = ensure_wallet(g.user["id"])
         if w["available"] + 1e-9 < delta:
-            flash("余额不足，需再托管 ¥%.2f，请先充值后重试" % delta, "error")
+            flash("余额不足，需再托管 ¥%.2f（%d 人 × 差额 ¥%.2f），请先充值后重试"
+                  % (delta, quota, unit - already), "error")
             return back
         to_frozen(g.user["id"], delta, "悬赏加价补足", f"offer:{oid}")
-    db.execute("UPDATE help_req SET reward=?, escrowed=1 WHERE content_id=?", (f["price"], f["content_id"]))
+    db.execute("UPDATE help_req SET reward=?, escrowed=1, amount_total=amount_total+? WHERE content_id=?",
+               (unit, max(0.0, delta), f["content_id"]))
     cur = db.execute("INSERT INTO help_orders (content_id,helper_id,status,created_at) VALUES (?,?,'working',?)",
                      (f["content_id"], f["from_id"], now()))
     hid = cur.lastrowid
@@ -1436,7 +1648,15 @@ def help_take(cid):
         db.commit()
         ho = db.execute("SELECT * FROM help_orders WHERE id=?", (hid,)).fetchone()
         help_say(ho, f"{g.user['nickname']} 接单成功，已开始履约「{c['title'][:20]}」"
-                     + (f"，报酬 ¥{h['reward']:.2f}（平台托管）" if h["reward"] > 0 else "，纯互助无报酬"), with_card=True)
+                     + (f"，报酬 ¥{h['reward']:.2f}/人（平台已托管）" if h["reward"] > 0 else "，纯互助无报酬"), with_card=True)
+        left = max(0, h["quota"] - (h["taken"] + 1))
+        notify(c["user_id"], "order", "你的求助已被接单",
+               f"{g.user['nickname']} 接了「{c['title'][:16]}」"
+               + (f"，报酬 ¥{h['reward']:.2f} 已托管，确认完成后打款给 TA" if h["reward"] > 0 else "")
+               + (f"；还差 {left} 人" if left else "；名额已接满"), f"c:{cid}")
+        if left == 0:
+            notify(c["user_id"], "order", "名额已接满",
+                   f"「{c['title'][:16]}」{h['quota']} 个名额已全部接单，确认完成后平台自动结算", f"c:{cid}")
         flash("接单成功，完成后请提交", "ok")
     return redirect(url_for("content_detail", cid=cid))
 
@@ -1480,7 +1700,8 @@ def finish_help(hid, auto=False):
     fee = round(reward * FEE_RATE, 2)
     net = round(reward - fee, 2)
     db.execute("UPDATE help_orders SET status='done' WHERE id=?", (hid,))
-    db.execute("UPDATE help_req SET taken = taken - 1 WHERE content_id=?", (ho["content_id"],))
+    db.execute("UPDATE help_req SET taken = taken - 1, settled = settled + ? WHERE content_id=?",
+               (round(reward, 2), ho["content_id"]))
     db.commit()
     if reward > 0:
         platform_out(net, "悬赏结算出账", f"help:{hid}")
@@ -1901,7 +2122,20 @@ def settings():
             if g.user["wx_openid"]:
                 db.execute("UPDATE users SET username=? WHERE id=?",
                            (_uniq_username(db, nickname), g.user["id"]))
-        db.execute("UPDATE users SET realname=?, phone=? WHERE id=?", (realname, phone, g.user["id"]))
+        db.execute("UPDATE users SET realname=?, phone=?, signature=? WHERE id=?",
+                   (realname, phone, request.form.get("signature", "").strip()[:60], g.user["id"]))
+        # 头像：上传优先，其次「改回微信头像」
+        f = request.files.get("avatar")
+        if f and f.filename:
+            ext = f.filename.rsplit(".", 1)[-1].lower()
+            if ext in ALLOWED_EXT:
+                name = f"ava_{uuid.uuid4().hex}.{ext}"
+                f.save(os.path.join(UPLOAD_DIR, name))
+                db.execute("UPDATE users SET avatar=? WHERE id=?", (name, g.user["id"]))
+            else:
+                flash("头像仅支持 png/jpg/jpeg/gif/webp", "error")
+        elif request.form.get("avatar_reset"):
+            db.execute("UPDATE users SET avatar='' WHERE id=?", (g.user["id"],))
         db.commit()
         flash("资料已保存", "ok")
         return redirect(url_for("settings"))
@@ -1930,6 +2164,260 @@ def partner_center():
     return render_template("partner.html", mine=mine, is_partner=g.user["role"] in ("partner", "admin"))
 
 
+# ============ 个人主页 ============
+@app.route("/u/<int:uid>")
+def user_profile(uid):
+    db = get_db()
+    u = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not u:
+        abort(404)
+    rows = db.execute("SELECT c.*, cat.name AS cat_name FROM contents c "
+                      "JOIN categories cat ON cat.id=c.cat_id "
+                      "WHERE c.user_id=? AND c.audit='online' AND c.status='open' "
+                      "ORDER BY c.id DESC LIMIT 60", (uid,)).fetchall()
+    items = []
+    for r in rows:
+        d = dict(r)
+        if r["form"] == "trade":
+            s = db.execute("SELECT MIN(price) p FROM skus WHERE content_id=?", (r["id"],)).fetchone()
+            d["min_price"] = s["p"] if s else 0
+        elif r["form"] == "help":
+            h = db.execute("SELECT reward,quota,taken FROM help_req WHERE content_id=?", (r["id"],)).fetchone()
+            d["reward"] = h["reward"] if h else 0
+            d["quota"] = h["quota"] if h else 1
+            d["taken"] = h["taken"] if h else 0
+        items.append(d)
+    return render_template("profile.html", u=u, items=items, rep=reputation(uid),
+                           is_self=(g.user and g.user["id"] == uid))
+
+
+# ============ 独立管理端 ============
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    if request.method == "POST":
+        u = request.form.get("username", "").strip()
+        p = request.form.get("password", "")
+        row = get_db().execute("SELECT * FROM users WHERE username=?", (u,)).fetchone()
+        if not row or not check_password_hash(row["password_hash"], p):
+            flash("账号或密码错误", "error")
+        elif row["role"] != "admin":
+            flash("该账号不是管理员，无法进入控制台", "error")
+        elif row["status"] == "banned":
+            flash("账号已被封禁", "error")
+        else:
+            session.clear()
+            session["uid"] = row["id"]
+            return redirect(url_for("admin"))
+    if g.user and g.user["role"] == "admin":
+        return redirect(url_for("admin"))
+    return render_template("admin_login.html")
+
+
+def _guard_school(sid):
+    """管理员可管全站；合伙人仅本校"""
+    if not g.user:
+        abort(403)
+    if g.user["role"] == "admin":
+        return True
+    if g.user["role"] == "partner" and g.user["school_id"] and int(sid or 0) == int(g.user["school_id"]):
+        return True
+    abort(403)
+
+
+@app.route("/mod/content/<int:cid>/remove", methods=["POST"])
+@login_required
+def mod_content_remove(cid):
+    db = get_db()
+    c = db.execute("SELECT * FROM contents WHERE id=?", (cid,)).fetchone()
+    if not c:
+        abort(404)
+    _guard_school(c["school_id"])
+    reason = request.form.get("reason", "").strip()[:100]
+    h = db.execute("SELECT * FROM help_req WHERE content_id=?", (cid,)).fetchone()
+    db.execute("UPDATE contents SET status='deleted', del_reason=? WHERE id=?", (reason, cid))
+    db.commit()
+    refund = 0.0
+    if h and h["escrowed"]:
+        refund = round((h["amount_total"] or 0) - (h["settled"] or 0), 2)
+        db.execute("UPDATE help_req SET escrowed=0 WHERE content_id=?", (cid,))
+        db.commit()
+        if refund > 0:
+            platform_out(refund, "删帖退回悬赏", f"help:{cid}")
+            credit(c["user_id"], refund, "帖子被删除，悬赏退回", f"help:{cid}")
+    notify(c["user_id"], "notice", "内容已被删除",
+           f"「{c['title'][:16]}」被管理员删除" + (f"，原因：{reason}" if reason else "。")
+           + (f" 托管悬赏 ¥{refund:.2f} 已退回余额。" if refund > 0 else ""), f"c:{cid}")
+    flash("已删除", "ok")
+    return redirect(request.referrer or url_for("admin"))
+
+
+@app.route("/mod/user/<int:uid>/mute", methods=["POST"])
+@login_required
+def mod_user_mute(uid):
+    db = get_db()
+    u = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not u:
+        abort(404)
+    _guard_school(u["school_id"])
+    if u["role"] == "admin":
+        flash("不能禁言管理员", "error")
+        return redirect(request.referrer or url_for("admin"))
+    try:
+        hours = int(request.form.get("hours", "24") or 24)
+    except ValueError:
+        hours = 24
+    until = (datetime.now() + timedelta(hours=max(1, hours))).strftime("%Y-%m-%d %H:%M:%S")
+    db.execute("UPDATE users SET muted_until=? WHERE id=?", (until, uid))
+    db.commit()
+    notify(uid, "notice", "你被禁言",
+           f"{g.user['nickname']} 将你禁言至 {until}，期间不能发布、评论与还价。", "settings")
+    flash(f"已禁言至 {until}", "ok")
+    return redirect(request.referrer or url_for("admin"))
+
+
+@app.route("/mod/user/<int:uid>/unmute", methods=["POST"])
+@login_required
+def mod_user_unmute(uid):
+    db = get_db()
+    u = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not u:
+        abort(404)
+    _guard_school(u["school_id"])
+    db.execute("UPDATE users SET muted_until='' WHERE id=?", (uid,))
+    db.commit()
+    flash("已解除禁言", "ok")
+    return redirect(request.referrer or url_for("admin"))
+
+
+@app.route("/mod/user/<int:uid>/banreq", methods=["POST"])
+@login_required
+def mod_ban_request(uid):
+    """合伙人只能提申请，管理员终审"""
+    db = get_db()
+    u = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not u:
+        abort(404)
+    _guard_school(u["school_id"])
+    if g.user["role"] != "partner":
+        abort(403)
+    if db.execute("SELECT 1 FROM ban_requests WHERE target_id=? AND status='pending'", (uid,)).fetchone():
+        flash("该用户已有待审核的封禁申请", "warn")
+        return redirect(request.referrer or url_for("partner_console"))
+    db.execute("INSERT INTO ban_requests (school_id,partner_id,target_id,reason,status,created_at)"
+               " VALUES (?,?,?,?,'pending',?)",
+               (g.user["school_id"], g.user["id"], uid, request.form.get("reason", "")[:120], now()))
+    db.commit()
+    for a in db.execute("SELECT id FROM users WHERE role='admin'").fetchall():
+        notify(a["id"], "notice", "新的封禁申请",
+               f"{g.user['nickname']} 申请封禁「{u['nickname']}」：{request.form.get('reason', '')[:40]}", "admin")
+    flash("已提交给管理员审核", "ok")
+    return redirect(request.referrer or url_for("partner_console"))
+
+
+@app.route("/admin/user/<int:uid>/ban", methods=["POST"])
+@admin_required
+def admin_user_ban(uid):
+    db = get_db()
+    u = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not u or u["role"] == "admin":
+        flash("不能操作该账号", "error")
+        return redirect(url_for("admin", tab="users"))
+    on = request.form.get("on") == "1"
+    db.execute("UPDATE users SET status=?, ban_reason=? WHERE id=?",
+               ("banned" if on else "active", request.form.get("reason", "")[:100] if on else "", uid))
+    db.commit()
+    flash("已封禁" if on else "已解封", "ok")
+    return redirect(url_for("admin", tab="users"))
+
+
+@app.route("/admin/banreq/<int:rid>/<action>", methods=["POST"])
+@admin_required
+def admin_ban_request(rid, action):
+    db = get_db()
+    r = db.execute("SELECT * FROM ban_requests WHERE id=?", (rid,)).fetchone()
+    if not r:
+        abort(404)
+    ok = action == "ok"
+    db.execute("UPDATE ban_requests SET status=?, handled_at=?, admin_id=? WHERE id=?",
+               ("approved" if ok else "rejected", now(), g.user["id"], rid))
+    if ok:
+        db.execute("UPDATE users SET status='banned', ban_reason=? WHERE id=? AND role<>'admin'",
+                   ((r["reason"] or "合伙人申请封禁")[:100], r["target_id"]))
+    db.commit()
+    notify(r["target_id"], "notice", "账号处理结果", "你的账号已被封禁" if ok else "封禁申请未通过", "settings")
+    notify(r["partner_id"], "notice", "封禁申请已处理",
+           ("已通过，账号已封禁" if ok else "已驳回"), "admin")
+    flash("已处理", "ok")
+    return redirect(url_for("admin", tab="banreq"))
+
+
+@app.route("/admin/rule/save", methods=["POST"])
+@admin_required
+def admin_rule_save():
+    set_setting("auto_audit_on", "1" if request.form.get("auto_audit_on") else "0")
+    off = [f for f in ("trade", "help", "post") if request.form.get(f"need_review_{f}")]
+    set_setting("auto_audit_off_forms", ",".join(off))
+    flash("审批规则已保存", "ok")
+    return redirect(url_for("admin", tab="rule"))
+
+
+@app.route("/admin/school/save", methods=["POST"])
+@admin_required
+def admin_school_save():
+    db = get_db()
+    name = (request.form.get("name") or "").strip()
+    sid = request.form.get("id", "")
+    if sid:
+        db.execute("UPDATE schools SET name=?, status=? WHERE id=?",
+                   (name, request.form.get("status", "on"), int(sid)))
+    elif name:
+        if not db.execute("SELECT 1 FROM schools WHERE name=?", (name,)).fetchone():
+            db.execute("INSERT INTO schools (name,status,created_at) VALUES (?,'on',?)", (name, now()))
+    db.commit()
+    flash("学校已保存", "ok")
+    return redirect(url_for("admin", tab="schools"))
+
+
+@app.route("/admin/user/<int:uid>/edit", methods=["POST"])
+@admin_required
+def admin_user_edit(uid):
+    db = get_db()
+    u = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not u:
+        abort(404)
+    school = (request.form.get("school") or "").strip()
+    role = request.form.get("role") or u["role"]
+    if u["role"] == "admin" and role != "admin":
+        flash("不能降级超级管理员", "error")
+        return redirect(url_for("admin", tab="users"))
+    sid = school_id_by_name(db, school) if school else 0
+    db.execute("UPDATE users SET school=?, school_id=?, role=? WHERE id=?", (school, sid, role, uid))
+    db.commit()
+    flash("已保存", "ok")
+    return redirect(url_for("admin", tab="users"))
+
+
+@app.route("/partner/console")
+@login_required
+def partner_console():
+    if g.user["role"] not in ("partner", "admin"):
+        abort(403)
+    db = get_db()
+    scope = "" if g.user["role"] == "admin" else " AND c.school_id=?"
+    args = () if g.user["role"] == "admin" else (g.user["school_id"],)
+    cats = db.execute("SELECT c.*, u.nickname, cat.name AS cat_name FROM contents c "
+                      "JOIN users u ON u.id=c.user_id JOIN categories cat ON cat.id=c.cat_id "
+                      "WHERE c.status='open'" + scope + " ORDER BY c.id DESC LIMIT 80", args).fetchall()
+    usql = "SELECT * FROM users WHERE role IN ('student','partner')"
+    if g.user["role"] != "admin":
+        usql += " AND school_id=?"
+    users = db.execute(usql + " ORDER BY id DESC LIMIT 80", args).fetchall()
+    reqs = db.execute("SELECT r.*, t.nickname AS target FROM ban_requests r JOIN users t ON t.id=r.target_id "
+                      "WHERE r.partner_id=? ORDER BY r.id DESC LIMIT 20", (g.user["id"],)).fetchall()
+    return render_template("partner_console.html", cats=cats, users=users, reqs=reqs,
+                           school=g.user["school"] or "未设置学校", is_admin=g.user["role"] == "admin")
+
+
 # ============ 管理后台 ============
 @app.route("/admin")
 @admin_required
@@ -1946,10 +2434,20 @@ def admin():
                                "WHERE p.status='pending' ORDER BY p.id DESC").fetchall(),
         "withdraws": db.execute("SELECT w.*, u.nickname FROM withdrawals w JOIN users u ON u.id=w.user_id "
                                 "WHERE w.status='pending' ORDER BY w.id DESC").fetchall(),
-        "users": db.execute("SELECT * FROM users ORDER BY id").fetchall(),
+        "users": db.execute("SELECT u.*, s.name AS school_name FROM users u "
+                            "LEFT JOIN schools s ON s.id=u.school_id ORDER BY u.id").fetchall(),
         "disputes": db.execute("SELECT o.*, c.title, u.nickname AS buyer FROM orders o "
                                "JOIN contents c ON c.id=o.content_id JOIN users u ON u.id=o.buyer_id "
                                "WHERE o.status IN ('refunding') ORDER BY o.id DESC").fetchall(),
+        "schools": db.execute("SELECT s.*, (SELECT COUNT(*) FROM users x WHERE x.school_id=s.id) AS users,"
+                              " (SELECT COUNT(*) FROM contents c WHERE c.school_id=s.id) AS posts "
+                              "FROM schools s ORDER BY s.id").fetchall(),
+        "banreqs": db.execute("SELECT r.*, t.nickname AS target, p.nickname AS partner "
+                              "FROM ban_requests r JOIN users t ON t.id=r.target_id "
+                              "JOIN users p ON p.id=r.partner_id ORDER BY r.id DESC LIMIT 60").fetchall(),
+        "rule": {"on": get_setting("auto_audit_on", "1"),
+                 "off": get_setting("auto_audit_off_forms", "")},
+        "pend_ban": db.execute("SELECT COUNT(*) c FROM ban_requests WHERE status='pending'").fetchone()["c"],
     }
     stats = {
         "pending": len(data["contents"]) + len(data["partners"]) + len(data["withdraws"]),
@@ -1958,7 +2456,7 @@ def admin():
         "gmv": db.execute("SELECT IFNULL(SUM(amount),0) s FROM orders WHERE status IN ('paid','shipped','done')").fetchone()["s"],
         "fee": db.execute("SELECT IFNULL(SUM(fee),0) s FROM orders WHERE status='done'").fetchone()["s"],
     }
-    return render_template("admin.html", tab=tab, d=data, stats=stats,
+    return render_template("admin.html", tab=tab, d=data, stats=stats, roles=ROLES,
                            pay=pays.conf(db), channels=pays.channels(db), base=base_url(), wx=wx_login_conf())
 
 

@@ -1,5 +1,7 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 Page({
+  behaviors: [fontBehavior],
   data: { mine: [], joinable: [], current: null, logged: false },
   onShow() {
     this.setData({ logged: !!getApp().globalData.token })

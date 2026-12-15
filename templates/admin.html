@@ -37,7 +37,7 @@
   </div>
   {% if d['open'] %}
   <div class="box"><table class="tb">
-    <tr><th style="width:46%">内容</th><th style="width:60px">权重</th><th style="width:150px">状态</th><th>操作</th></tr>
+    <tr><th style="width:46%">内容</th><th style="width:70px;white-space:nowrap">权重</th><th style="width:150px;white-space:nowrap">状态</th><th style="white-space:nowrap">操作</th></tr>
     {% for c in d['open'] %}
     <tr>
       <td>
@@ -81,7 +81,7 @@
     <p class="muted" style="font-size:12px;margin:8px 0 0">内容与用户按学校归属隔离；合伙人只能管理自己学校的帖子与用户。</p>
   </div>
   <div class="box"><table class="tb">
-    <tr><th>学校</th><th>用户数</th><th>帖子数</th><th>状态</th><th>操作</th></tr>
+    <tr><th>学校</th><th>用户数</th><th>帖子数</th><th>状态</th><th style="white-space:nowrap">操作</th></tr>
     {% for s in d['schools'] %}
     <tr>
       <form method="post" action="{{ url_for('admin_school_save') }}">
@@ -105,7 +105,7 @@
 {% elif tab == 'banreq' %}
   {% if d['banreqs'] %}
   <div class="box"><table class="tb">
-    <tr><th>被申请用户</th><th>申请人</th><th>理由</th><th>时间</th><th>状态</th><th>操作</th></tr>
+    <tr><th>被申请用户</th><th>申请人</th><th>理由</th><th>时间</th><th>状态</th><th style="white-space:nowrap">操作</th></tr>
     {% for r in d['banreqs'] %}
     <tr>
       <td style="font-weight:600">{{ r['target'] }}</td>
@@ -150,7 +150,7 @@
 {% elif tab == 'audit' %}
   {% if d['contents'] %}
   <div class="box"><table class="tb">
-    <tr><th>标题</th><th>分类</th><th>形态</th><th>发布人</th><th>操作</th></tr>
+    <tr><th>标题</th><th>分类</th><th>形态</th><th>发布人</th><th style="white-space:nowrap">操作</th></tr>
     {% for c in d['contents'] %}
     <tr>
       <td><a href="{{ url_for('content_detail', cid=c['id']) }}" style="font-weight:600">{{ c['title'] }}</a></td>
@@ -185,7 +185,7 @@
   </div>
 
   <div class="box"><table class="tb">
-    <tr><th>顺序</th><th>名称</th><th>映射形态</th><th>权重</th><th>显示</th><th>状态</th><th>内容数</th><th>操作</th></tr>
+    <tr><th>顺序</th><th>名称</th><th>映射形态</th><th>权重</th><th>显示</th><th>状态</th><th>内容数</th><th style="white-space:nowrap">操作</th></tr>
     {% for c in d['cats'] %}
     <tr>
       <td class="muted">{{ loop.index }}</td>
@@ -252,7 +252,7 @@
 
   {% if d['partners_online'] %}
   <div class="box"><table class="tb">
-    <tr><th style="width:32%">名称</th><th style="width:32%">地址</th><th style="width:56px">权重</th><th style="width:150px">状态</th><th>操作</th></tr>
+    <tr><th style="width:32%">名称</th><th style="width:32%">地址</th><th style="width:70px;white-space:nowrap">权重</th><th style="width:150px;white-space:nowrap">状态</th><th style="white-space:nowrap">操作</th></tr>
     {% for p in d['partners_online'] %}
     <tr>
       <td>
@@ -308,7 +308,7 @@
   <div class="box" style="padding:12px 14px 4px"><b style="font-size:13.5px">待审核接入申请</b></div>
   {% if d['partners'] %}
   <div class="box"><table class="tb">
-    <tr><th>名称</th><th>地址</th><th>子类</th><th>申请人</th><th>学校</th><th>操作</th></tr>
+    <tr><th>名称</th><th>地址</th><th>子类</th><th>申请人</th><th>学校</th><th style="white-space:nowrap">操作</th></tr>
     {% for p in d['partners'] %}
     <tr>
       <td style="font-weight:600">{{ p['name'] }}</td>
@@ -330,7 +330,7 @@
 {% elif tab == 'withdraw' %}
   {% if d['withdraws'] %}
   <div class="box"><table class="tb">
-    <tr><th>用户</th><th>金额</th><th>渠道</th><th>时间</th><th>操作</th></tr>
+    <tr><th>用户</th><th>金额</th><th>渠道</th><th>时间</th><th style="white-space:nowrap">操作</th></tr>
     {% for w in d['withdraws'] %}
     <tr>
       <td>{{ w['nickname'] }}</td>
@@ -351,7 +351,7 @@
 {% elif tab == 'dispute' %}
   {% if d['disputes'] %}
   <div class="box"><table class="tb">
-    <tr><th>订单</th><th>商品</th><th>买家</th><th>金额</th><th>操作</th></tr>
+    <tr><th>订单</th><th>商品</th><th>买家</th><th>金额</th><th style="white-space:nowrap">操作</th></tr>
     {% for o in d['disputes'] %}
     <tr>
       <td>#{{ o['id'] }}</td>

@@ -179,10 +179,10 @@
       <view class="label">参数</view>
       <view wx:for="{{fields}}" wx:key="k" class="field">
         <text>{{item.t}}</text>
-        <input password="{{item.pw}}" data-k="{{item.k}}" value="{{pay[item.k]}}" bindinput="onPayInput" placeholder="{{item.ph}}" />
+        <input password="{{item.pw}}" data-k="{{item.k}}" value="{{pay[item.k]}}" bindinput="onPayInput" placeholder="{{paySet[item.k] ? '已存在（留空不改）' : (item.ph || '')}}" />
       </view>
       <view class="btn mt" bindtap="savePay">保存配置</view>
-      <view class="muted tip">填完小程序 AppID / AppSecret 后，小程序才能微信登录并做内容检测</view>
+      <view class="muted tip">密钥类（商户密钥 / APIv3 / AppSecret）只保存在服务器，客户端只显示"已存在"；填写新值才会覆盖。</view>
     </view>
   </block>
 

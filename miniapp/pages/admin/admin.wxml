@@ -1,10 +1,12 @@
 <view class="fs-{{fsLevel}}">
 <scroll-view class="tabs" scroll-x="true">
   <view class="tab {{tab=='audit'?'on':''}}" data-t="audit" bindtap="setTab">内容审核</view>
+  <view class="tab {{tab=='content'?'on':''}}" data-t="content" bindtap="setTab">内容管理</view>
   <view class="tab {{tab=='cats'?'on':''}}" data-t="cats" bindtap="setTab">分类</view>
   <view class="tab {{tab=='users'?'on':''}}" data-t="users" bindtap="setTab">用户</view>
   <view class="tab {{tab=='withdraw'?'on':''}}" data-t="withdraw" bindtap="setTab">提现</view>
-  <view class="tab {{tab=='partner'?'on':''}}" data-t="partner" bindtap="setTab">第三方</view>
+  <view class="tab {{tab=='partner_all'?'on':''}}" data-t="partner_all" bindtap="setTab">第三方</view>
+  <view class="tab {{tab=='partner'?'on':''}}" data-t="partner" bindtap="setTab">接入审核</view>
   <view class="tab {{tab=='dispute'?'on':''}}" data-t="dispute" bindtap="setTab">纠纷</view>
   <view class="tab {{tab=='pay'?'on':''}}" data-t="pay" bindtap="setTab">支付配置</view>
   <view class="tab {{tab=='notice'?'on':''}}" data-t="notice" bindtap="setTab">公告</view>
@@ -37,6 +39,29 @@
     <view wx:if="{{!contents.length}}" class="empty">没有待审核内容</view>
   </block>
 
+  <!-- 内容管理：逐条可排序（置顶）/ 可隐藏 / 可上下架 -->
+  <block wx:if="{{tab=='content'}}">
+    <view class="card">
+      <view class="label">内容管理</view>
+      <view class="muted tip">置顶＝排到首页最前；隐藏＝仍在架但首页/校园页/主页不显示；下架＝整条撤下但历史仍可打开</view>
+    </view>
+    <view wx:for="{{contentItems}}" wx:key="id" class="card">
+      <view class="row between">
+        <text class="title">{{item.title}}</text>
+        <text class="muted">{{item.weight}}</text>
+      </view>
+      <view class="muted">{{item.cat}} · {{item.nickname}}{{item.school?' · '+item.school:''}}</view>
+      <view class="muted">显示：{{item.visible?'显示':'已隐藏'}} · 状态：{{item.status=='open'?'在架':'已下架'}}</view>
+      <view class="row mt">
+        <view class="btn small plain" data-id="{{item.id}}" data-a="top" bindtap="contentAction">置顶</view>
+        <view wx:if="{{item.weight<100}}" class="btn small plain" data-id="{{item.id}}" data-a="untop" bindtap="contentAction">取消置顶</view>
+        <view class="btn small" data-id="{{item.id}}" data-a="{{item.visible?'hide':'show'}}" bindtap="contentAction">{{item.visible?'隐藏':'显示'}}</view>
+        <view class="btn small gray" data-id="{{item.id}}" data-a="{{item.status=='open'?'off':'on'}}" bindtap="contentAction">{{item.status=='open'?'下架':'上架'}}</view>
+      </view>
+    </view>
+    <view wx:if="{{!contentItems.length}}" class="empty">没有在线内容</view>
+  </block>
+
   <!-- 分类 -->
   <block wx:if="{{tab=='cats'}}">
     <view class="card">
@@ -50,15 +75,17 @@
       <view class="field"><text>排序</text><input type="number" data-f="weight" value="{{catForm.weight}}" bindinput="onCatF" /></view>
       <view class="btn mt" bindtap="saveCat">保存</view>
     </view>
-    <view wx:for="{{cats}}" wx:key="id" class="card row between">
-      <view>
-        <view class="title">{{item.name}}<text class="tag" style="margin-left:10rpx">{{item.form}}</text></view>
-        <view class="muted">{{item.ctype}} · 排序 {{item.weight}} · 内容 {{item.cnt}} · {{item.visible?'显示':'隐藏'}}{{item.status=='archived'?' · 已归档':''}}</view>
+    <view wx:for="{{cats}}" wx:key="id" class="card">
+      <view class="row between">
+        <view class="title">{{index+1}}. {{item.name}}<text class="tag" style="margin-left:10rpx">{{item.form}}</text></view>
+        <text class="muted">权重 {{item.weight}}</text>
       </view>
-      <view class="row">
-        <view class="btn small plain" data-id="{{item.id}}" data-a="toggle" bindtap="catAction">显隐</view>
-        <view class="btn small gray" wx:if="{{item.ctype=='ops' && item.status!='archived'}}" data-id="{{item.id}}" data-a="archive" bindtap="catAction">归档</view>
-        <view class="btn small gray" wx:if="{{item.status=='archived'}}" data-id="{{item.id}}" data-a="restore" bindtap="catAction">恢复</view>
+      <view class="muted">内容 {{item.cnt}} · {{item.visible?'显示':'已隐藏'}} · {{item.status=='on'?'在架':'已下架'}}</view>
+      <view class="row mt">
+        <view class="btn small plain" data-id="{{item.id}}" data-a="up" bindtap="catAction">↑</view>
+        <view class="btn small plain" data-id="{{item.id}}" data-a="down" bindtap="catAction">↓</view>
+        <view class="btn small" data-id="{{item.id}}" data-a="toggle" bindtap="catAction">{{item.visible?'隐藏':'显示'}}</view>
+        <view class="btn small gray" data-id="{{item.id}}" data-a="{{item.status=='on'?'archive':'restore'}}" bindtap="catAction">{{item.status=='on'?'下架':'上架'}}</view>
       </view>
     </view>
   </block>
@@ -87,7 +114,36 @@
     <view wx:if="{{!withdraws.length}}" class="empty">没有待处理提现</view>
   </block>
 
-  <!-- 第三方 -->
+  <!-- 第三方接入管理：可排序 / 可隐藏 / 可上下架 / 一键 -->
+  <block wx:if="{{tab=='partner_all'}}">
+    <view class="card">
+      <view class="label">第三方接入管理</view>
+      <view class="muted tip">拓展功能页完全按这里的顺序与开关展示；管理员可管全部学校，合伙人只可管所属学校</view>
+      <view class="row mt" style="flex-wrap:wrap">
+        <view class="btn small" data-a="on_all" bindtap="partnersBatch">全部上架</view>
+        <view class="btn small gray" data-a="off_all" bindtap="partnersBatch">全部下架</view>
+        <view class="btn small plain" data-a="show_all" bindtap="partnersBatch">全部显示</view>
+        <view class="btn small plain" data-a="hide_all" bindtap="partnersBatch">全部隐藏</view>
+      </view>
+    </view>
+    <view wx:for="{{partnerAll}}" wx:key="id" class="card">
+      <view class="row between">
+        <text class="title">{{index+1}}. {{item.name}}</text>
+        <text class="muted">权重 {{item.weight}}</text>
+      </view>
+      <view class="muted">{{item.url}}</view>
+      <view class="muted">{{item.school}} · {{item.visible?'显示':'已隐藏'}} · {{item.status=='online'?'在线':'已下架'}} · {{item.clicks}} 次点击</view>
+      <view class="row mt">
+        <view class="btn small plain" data-id="{{item.id}}" data-a="up" bindtap="partnerAction">↑</view>
+        <view class="btn small plain" data-id="{{item.id}}" data-a="down" bindtap="partnerAction">↓</view>
+        <view class="btn small" data-id="{{item.id}}" data-a="{{item.visible?'hide':'show'}}" bindtap="partnerAction">{{item.visible?'隐藏':'显示'}}</view>
+        <view class="btn small gray" data-id="{{item.id}}" data-a="{{item.status=='online'?'off':'on'}}" bindtap="partnerAction">{{item.status=='online'?'下架':'上架'}}</view>
+      </view>
+    </view>
+    <view wx:if="{{!partnerAll.length}}" class="empty">还没有接入</view>
+  </block>
+
+  <!-- 第三方接入审核 -->
   <block wx:if="{{tab=='partner'}}">
     <view wx:for="{{partners}}" wx:key="id" class="card">
       <view class="row between"><text class="title">{{item.name}}</text><text class="muted">{{item.nickname}}</text></view>

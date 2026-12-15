@@ -5,7 +5,7 @@
   <h1 class="h1">发布到「{{ cat['name'] }}」</h1>
   <p class="muted" style="margin:0 0 14px">
     {% if cat['form'] == 'trade' %}可以只卖一件，也可以设多个规格和库存
-    {% elif cat['form'] == 'help' %}带报酬的求助会要求先托管，托管后才公开
+    {% elif cat['form'] == 'help' %}报酬在发布时立即托管到平台：接单完成才打给接单人，到期没接满自动退回余额
     {% else %}内容需管理员审核后展示{% endif %}
   </p>
 
@@ -18,9 +18,9 @@
     <label class="f"><span>配图（选填）</span>
       <input type="file" name="cover" accept="image/*">
     </label>
-    <label class="f"><span>联系方式（选填）</span>
-      <input type="text" name="contact" placeholder="微信 / QQ / 手机号">
-    </label>
+    <p class="muted" style="font-size:12.5px;margin:-4px 2px 8px">
+      本站不再收集手机号 / 微信：有人想聊会直接在「信息」里私信你，安全且可追溯。
+    </p>
 
     {% if cat['form'] == 'trade' %}
     <div class="hr"></div>
@@ -60,8 +60,8 @@
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <label class="f"><span>需要人数（默认 1）</span>
         <input type="number" name="quota" min="1" max="99" value="1" id="quota"></label>
-      <label class="f"><span>单人报酬（元，填 0 为纯互助）</span>
-        <input type="number" name="reward" step="0.01" min="0" value="0" id="reward"></label>
+      <label class="f"><span>单人报酬（元，必填）</span>
+        <input type="number" name="reward" step="0.01" min="0.01" value="" placeholder="如 5.00" id="reward" required></label>
     </div>
     <label class="f"><span>接单截止时间</span>
       <input type="date" name="deadline" id="deadline" value="{{ dl }}"></label>

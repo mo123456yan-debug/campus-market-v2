@@ -1,6 +1,8 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 const ST = { unpaid: '待付款', paid: '待交付', shipped: '待收货', done: '已完成', closed: '已关闭', refunding: '退款中', refunded: '已退款' }
 Page({
+  behaviors: [fontBehavior],
   data: { role: 'buy', items: [] },
   onShow() { this.load() },
   load() {

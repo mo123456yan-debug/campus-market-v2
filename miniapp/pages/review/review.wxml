@@ -1,0 +1,12 @@
+<view class="wrap">
+  <view class="card">
+    <view class="label">评价这次{{kind=='help'?'互助':'交易'}}（五星制）</view>
+    <view class="stars">
+      <view wx:for="{{starList}}" wx:key="*this" class="star {{stars>=item?'on':''}}" data-s="{{item}}" bindtap="pick">{{item}}</view>
+    </view>
+    <view class="muted mt">星级直接影响对方信用分：信用分 = 收到的评价平均星 × 20（跨全部已加入校园汇总）</view>
+    <textarea class="ta mt" placeholder="说点什么（选填，最多 200 字）" maxlength="200" value="{{comment}}" bindinput="onComment" />
+    <view class="btn mt" bindtap="submit">{{submitting? '提交中…' : '提交评价'}}</view>
+    <view class="muted center mt2">评价提交后不可修改</view>
+  </view>
+</view>

@@ -309,3 +309,13 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
 .mr-act form{margin:0}
 .mr-go{font-size:12.5px;color:var(--pri);flex:0 0 auto}
 .mr-time{font-style:normal;font-size:11px;color:var(--ink3)}
+
+/* 首页第三方服务横排 */
+.third-row{display:flex;gap:10px;overflow-x:auto;padding:10px 0 4px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.third-row::-webkit-scrollbar{display:none}
+.third-card{flex:0 0 auto;width:158px;padding:12px;display:block;scroll-snap-align:start}
+.third-ico{width:34px;height:34px;border-radius:11px;background:var(--warn-soft);color:#a86800;display:grid;place-items:center;font-weight:800;font-size:15px}
+.third-name{display:block;margin-top:7px;font-size:13.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.third-intro{margin:4px 0 0;font-size:12px;line-height:1.45;color:var(--ink3);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.third-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:6px}
+.third-clicks{font-size:11px}

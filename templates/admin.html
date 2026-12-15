@@ -377,6 +377,22 @@
     </p>
   </div>
 
+  {% if is_admin %}
+  <div class="box" style="padding:14px 16px">
+    <b style="font-size:14px">正式上线 · 清空演示数据</b>
+    <p class="muted" style="font-size:12px;margin:6px 0 0;line-height:1.85">
+      清空全部帖子 / 交易 / 求助 / 订单 / 钱包流水 / 评价 / 校园周边 / 第三方接入，以及全部非管理员账号；保留管理员账号、学校与分类配置（名称含“测试”的学校会一并清掉）。<b>执行前会自动备份数据库文件</b>，但清理本身不可撤销。
+    </p>
+    <form method="post" action="{{ url_for('admin_purge_demo') }}"
+          style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"
+          onsubmit="return confirm('确认清空全部演示数据？不可撤销（系统会先自动备份数据库）');">
+      <input type="password" name="password" placeholder="当前管理员密码" required style="width:170px" autocomplete="current-password">
+      <input type="text" name="confirm" placeholder="手输：清除演示数据" required style="width:170px">
+      <input type="password" name="new_password" placeholder="新管理员密码（≥8 位，可留空）" style="width:240px" autocomplete="new-password">
+      <button class="btn sm" type="submit">清空演示数据</button>
+    </form>
+  </div>
+  {% endif %}
   {% for label, rows in ugroups %}
   <div class="sec-h" style="padding-left:16px">{{ label }} <span class="muted">{{ rows|length }}</span></div>
   <div class="box"><table class="tb">

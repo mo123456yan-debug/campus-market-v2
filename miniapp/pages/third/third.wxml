@@ -1,6 +1,6 @@
 <view class="wrap fs-{{fsLevel}}">
   <view class="h1">拓展功能</view>
-  <view class="muted mb">校内第三方服务入口，点击复制链接后在浏览器打开。顺序由管理员后台设定，平台不对其服务质量与资金安全负责。</view>
+  <view class="muted mb">校内第三方服务，按管理员后台排序展示。点击复制链接后在浏览器打开；平台不对其服务质量与资金安全负责。</view>
 
   <view class="tlist">
     <view wx:for="{{items}}" wx:key="id" class="trow" data-i="{{index}}" bindtap="open">
@@ -14,13 +14,9 @@
   </view>
   <view wx:if="{{!items.length}}" class="empty">还没有上线的第三方服务</view>
 
-  <view class="card mt" bindtap="shop">
-    <view class="title">校园周边 · 吃喝玩乐评价</view>
-    <view class="muted mt8">给周边店铺打分写评价，看真实综合星级再去消费。</view>
+  <view class="applybar" bindtap="apply">
+    <text class="ab-t">我要接入一个校内服务</text>
+    <text class="ab-go">申请 ›</text>
   </view>
-
-  <view class="card mt" bindtap="apply">
-    <view class="title">我要接入一个校内服务</view>
-    <view class="muted mt8">个人用户即可申请：填入口地址 → 联系管理员审核 → 通过后出现在这里。与「合伙人」（二级管理员）是两种身份。</view>
-  </view>
+  <view class="ab-tip">个人用户即可申请：填入口地址 → 联系管理员审核 → 通过后出现在上面的列表里。与「合伙人」（二级管理员）是两种不同身份。</view>
 </view>

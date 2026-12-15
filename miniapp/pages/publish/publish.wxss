@@ -1,6 +1,6 @@
-.label { font-weight: 600; font-size: 26rpx; margin-bottom: 12rpx; }
+.label { font-weight: 600; font-size: calc(26rpx * var(--fs, 1)); margin-bottom: 12rpx; }
 .picker { background: #f7f7f7; border-radius: 10rpx; padding: 18rpx 20rpx; display: flex; justify-content: space-between; }
-.ta { background: #f7f7f7; border-radius: 10rpx; padding: 20rpx; width: 100%; height: 240rpx; font-size: 28rpx; box-sizing: border-box; }
+.ta { background: #f7f7f7; border-radius: 10rpx; padding: 20rpx; width: 100%; height: 240rpx; font-size: calc(28rpx * var(--fs, 1)); box-sizing: border-box; }
 .input.s { width: 220rpx; text-align: right; }
 .input.s.wide { width: 320rpx; }
 .mt { margin-top: 18rpx; }

@@ -7,19 +7,26 @@
 </div>
 
 {% for o in rows %}
-<a class="row" href="{{ url_for('order_pay', oid=o['id']) }}">
-  <div class="r-main">
+<div class="row">
+  <a class="r-main" href="{{ url_for('order_pay', oid=o['id']) }}">
     <div class="r-t">{{ o['title'] }}</div>
     <div class="r-s">#{{ o['id'] }} · {{ o['qty'] }} 件 · {{ '买家' if role=='sell' else '卖家' }}：{{ o['other'] }}</div>
     <div class="r-s">{{ o['created_at'][:16] }}</div>
-  </div>
+  </a>
   <div style="text-align:right">
     <div class="price" style="font-size:15px">¥{{ '%.2f'|format(o['amount']) }}</div>
     <span class="tag {{ 'mint' if o['status']=='done' else ('warn' if o['status'] in ('unpaid','refunding') else 'pri') }}">
       {{ {'unpaid':'待支付','paid':'托管中','shipped':'待交付','done':'已完成','closed':'已关闭','refunding':'退款中','refunded':'已退款'}[o['status']] }}
     </span>
+    {% if o['status'] == 'done' %}
+      {% if o['id'] in reviewed %}
+        <div class="muted" style="font-size:12px;margin-top:4px">已评价</div>
+      {% else %}
+        <a class="btn sm" style="margin-top:6px" href="{{ url_for('review', kind='order', rid=o['id']) }}">去评价</a>
+      {% endif %}
+    {% endif %}
   </div>
-</a>
+</div>
 {% else %}
 <div class="empty"><div class="em">单</div>还没有订单</div>
 {% endfor %}

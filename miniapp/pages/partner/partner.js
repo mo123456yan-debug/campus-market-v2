@@ -1,6 +1,8 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 const ST = { pending: '待审核', online: '已上线', rejected: '已驳回' }
 Page({
+  behaviors: [fontBehavior],
   data: { items: [], name: '', url: '', subcat: '', intro: '' },
   onShow() { this.load() },
   load() {

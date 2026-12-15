@@ -1,7 +1,9 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 const ORDER_ST = { unpaid: '待付款', paid: '待交付', shipped: '待收货', done: '已完成', closed: '已关闭', refunding: '退款中', refunded: '已退款' }
 const HELP_ST = { working: '履约中', submitted: '待确认', done: '已结算' }
 Page({
+  behaviors: [fontBehavior],
   data: { id: 0, conv: null, msgs: [], text: '', canReply: true, orderSt: ORDER_ST, helpSt: HELP_ST, scrollTo: '' },
   onLoad(opt) { this.setData({ id: Number(opt.id) }); this.load() },
   onShow() { if (this.data.id) this.load() },

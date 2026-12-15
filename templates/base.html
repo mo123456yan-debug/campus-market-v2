@@ -4,12 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{% block title %}校园集市{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=12">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=13">
 </head>
 <body>
 <div class="app {% block appclass %}{% endblock %}">
   <header class="nav">
     <a class="logo" href="{{ url_for('home') }}"><i>集</i> 校园集市</a>
+    <span class="sp"></span>
+    {% block navcenter %}
+      {% if g.user %}
+      <a class="nav-school" href="{{ url_for('my_schools') }}" title="点击查看 / 切换校园">
+        {{ nav_school['name'] if nav_school else '选择学校' }}<span class="chev">▾</span>
+      </a>
+      {% endif %}
+    {% endblock %}
     <span class="sp"></span>
     {% block navright %}
       {% if g.user %}

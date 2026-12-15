@@ -1,7 +1,5 @@
-{% extends "base.html" %}
-{% block title %}管理后台 · 校园集市{% endblock %}
-{% block appclass %}wide{% endblock %}
-{% block navright %}<a class="lnk" href="{{ url_for('home') }}">回到前台</a>{% endblock %}
+{% extends "admin_base.html" %}
+{% block title %}管理控制台 · 校园集市{% endblock %}
 {% block content %}
 
 <div class="admin-stats">
@@ -14,16 +12,91 @@
 
 <div class="tabs">
   <a class="{{ 'on' if tab=='audit' }}" href="{{ url_for('admin', tab='audit') }}">内容审核 {{ d['contents']|length }}</a>
+  <a class="{{ 'on' if tab=='schools' }}" href="{{ url_for('admin', tab='schools') }}">学校 {{ d['schools']|length }}</a>
+  <a class="{{ 'on' if tab=='users' }}" href="{{ url_for('admin', tab='users') }}">用户</a>
+  <a class="{{ 'on' if tab=='banreq' }}" href="{{ url_for('admin', tab='banreq') }}">封禁申请 {{ d['pend_ban'] }}</a>
+  <a class="{{ 'on' if tab=='rule' }}" href="{{ url_for('admin', tab='rule') }}">审批规则</a>
   <a class="{{ 'on' if tab=='cats' }}" href="{{ url_for('admin', tab='cats') }}">分类管理</a>
   <a class="{{ 'on' if tab=='partners' }}" href="{{ url_for('admin', tab='partners') }}">合伙人 {{ d['partners']|length }}</a>
   <a class="{{ 'on' if tab=='withdraw' }}" href="{{ url_for('admin', tab='withdraw') }}">提现 {{ d['withdraws']|length }}</a>
   <a class="{{ 'on' if tab=='dispute' }}" href="{{ url_for('admin', tab='dispute') }}">退款/争议 {{ d['disputes']|length }}</a>
-  <a class="{{ 'on' if tab=='users' }}" href="{{ url_for('admin', tab='users') }}">用户</a>
   <a class="{{ 'on' if tab=='notice' }}" href="{{ url_for('admin', tab='notice') }}">公告</a>
   <a class="{{ 'on' if tab=='pay' }}" href="{{ url_for('admin', tab='pay') }}">支付配置</a>
 </div>
 
-{% if tab == 'audit' %}
+{% if tab == 'schools' %}
+  <div class="box" style="padding:16px">
+    <b style="font-size:14px">新增学校</b>
+    <form method="post" action="{{ url_for('admin_school_save') }}" style="display:flex;gap:8px;margin-top:10px">
+      <input type="text" name="name" placeholder="学校全名，如 甘肃中医药大学" required>
+      <button class="btn sm" type="submit">添加</button>
+    </form>
+    <p class="muted" style="font-size:12px;margin:8px 0 0">内容与用户按学校归属隔离；合伙人只能管理自己学校的帖子与用户。</p>
+  </div>
+  <div class="box"><table class="tb">
+    <tr><th>学校</th><th>用户数</th><th>帖子数</th><th>状态</th><th>操作</th></tr>
+    {% for s in d['schools'] %}
+    <tr>
+      <form method="post" action="{{ url_for('admin_school_save') }}">
+        <input type="hidden" name="id" value="{{ s['id'] }}">
+        <td><input type="text" name="name" value="{{ s['name'] }}" style="width:180px"></td>
+        <td>{{ s['users'] }}</td>
+        <td>{{ s['posts'] }}</td>
+        <td><span class="tag {{ 'mint' if s['status']=='on' else '' }}">{{ '启用' if s['status']=='on' else '停用' }}</span></td>
+        <td style="white-space:nowrap">
+          <select name="status">
+            <option value="on" {% if s['status']=='on' %}selected{% endif %}>启用</option>
+            <option value="off" {% if s['status']!='on' %}selected{% endif %}>停用</option>
+          </select>
+          <button class="btn ghost sm" type="submit">保存</button>
+        </td>
+      </form>
+    </tr>
+    {% else %}<tr><td colspan="5" class="muted">还没有学校，先添加一个</td></tr>{% endfor %}
+  </table></div>
+
+{% elif tab == 'banreq' %}
+  {% if d['banreqs'] %}
+  <div class="box"><table class="tb">
+    <tr><th>被申请用户</th><th>申请人</th><th>理由</th><th>时间</th><th>状态</th><th>操作</th></tr>
+    {% for r in d['banreqs'] %}
+    <tr>
+      <td style="font-weight:600">{{ r['target'] }}</td>
+      <td>{{ r['partner'] }}</td>
+      <td>{{ r['reason'] or '—' }}</td>
+      <td class="muted">{{ r['created_at'][:16] }}</td>
+      <td><span class="tag {{ 'mint' if r['status']=='approved' else '' }}">
+        {{ {'pending':'待审核','approved':'已通过','rejected':'已驳回'}[r['status']] }}</span></td>
+      <td style="white-space:nowrap">
+        {% if r['status'] == 'pending' %}
+        <form method="post" action="{{ url_for('admin_ban_request', rid=r['id'], action='ok') }}" style="display:inline">
+          <button class="btn sm" type="submit">通过并封禁</button></form>
+        <form method="post" action="{{ url_for('admin_ban_request', rid=r['id'], action='no') }}" style="display:inline">
+          <button class="btn ghost sm" type="submit">驳回</button></form>
+        {% else %}<span class="muted">已处理</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty"><div class="em">审</div>没有封禁申请</div>{% endif %}
+
+{% elif tab == 'rule' %}
+  <form method="post" action="{{ url_for('admin_rule_save') }}" class="box" style="padding:16px">
+    <b style="font-size:14px">内容自动审批</b>
+    <label class="check" style="margin-top:10px">
+      <input type="checkbox" name="auto_audit_on" {% if d['rule']['on']=='1' %}checked{% endif %}>
+      开启自动审批（发布后直接展示，不再进审核队列）
+    </label>
+    <p class="muted" style="font-size:12.5px;margin:6px 0 12px">关闭自动审批后，所有新内容都需要人工审核。</p>
+    <b style="font-size:13.5px">以下类型仍需人工审核</b>
+    {% set off = d['rule']['off'].split(',') if d['rule']['off'] else [] %}
+    <label class="check"><input type="checkbox" name="need_review_trade" {% if 'trade' in off %}checked{% endif %}> 交易（含二手买卖）</label>
+    <label class="check"><input type="checkbox" name="need_review_help" {% if 'help' in off %}checked{% endif %}> 求助 / 代取</label>
+    <label class="check"><input type="checkbox" name="need_review_post" {% if 'post' in off %}checked{% endif %}> 帖子 / 拼单</label>
+    <button class="btn" type="submit" style="margin-top:14px">保存规则</button>
+  </form>
+
+{% elif tab == 'audit' %}
   {% if d['contents'] %}
   <div class="box"><table class="tb">
     <tr><th>标题</th><th>分类</th><th>形态</th><th>发布人</th><th>操作</th></tr>
@@ -149,17 +222,37 @@
 
 {% elif tab == 'users' %}
   <div class="box"><table class="tb">
-    <tr><th>昵称</th><th>账号</th><th>学院</th><th>角色</th><th>状态</th><th>操作</th></tr>
+    <tr><th>昵称</th><th>账号</th><th>归属学校 / 角色</th><th>状态</th><th>治理操作</th></tr>
     {% for u in d['users'] %}
     <tr>
-      <td style="font-weight:600">{{ u['nickname'] }}</td>
+      <td style="font-weight:600"><a href="{{ url_for('user_profile', uid=u['id']) }}">{{ u['nickname'] }}</a></td>
       <td class="muted">{{ u['username'] }}</td>
-      <td>{{ u['college'] or '—' }}</td>
-      <td>{{ {'student':'学生','partner':'合伙人','admin':'管理员'}[u['role']] }}</td>
-      <td><span class="tag {{ 'red' if u['status']=='banned' else 'mint' }}">{{ '封禁' if u['status']=='banned' else '正常' }}</span></td>
       <td>
+        <form method="post" action="{{ url_for('admin_user_edit', uid=u['id']) }}" style="display:flex;gap:6px">
+          <input type="text" name="school" value="{{ u['school'] or '' }}" placeholder="学校" style="width:130px">
+          <select name="role">
+            <option value="student" {% if u['role']=='student' %}selected{% endif %}>学生</option>
+            <option value="partner" {% if u['role']=='partner' %}selected{% endif %}>合伙人</option>
+            <option value="admin" {% if u['role']=='admin' %}selected{% endif %}>管理员</option>
+          </select>
+          <button class="btn ghost sm" type="submit">保存</button>
+        </form>
+      </td>
+      <td>
+        <span class="tag {{ 'red' if u['status']=='banned' else 'mint' }}">{{ '封禁' if u['status']=='banned' else '正常' }}</span>
+        {% if u['muted_until'] and u['muted_until'] > now_str %}
+        <span class="tag">禁言至 {{ u['muted_until'][5:16] }}</span>{% endif %}
+      </td>
+      <td style="white-space:nowrap">
         {% if u['role'] != 'admin' %}
-        <form method="post" action="{{ url_for('admin_user_toggle', uid=u['id']) }}">
+        <form method="post" action="{{ url_for('mod_user_mute', uid=u['id']) }}" style="display:inline-flex;gap:4px">
+          <select name="hours"><option value="1">1h</option><option value="24" selected>1d</option>
+            <option value="168">7d</option><option value="720">30d</option></select>
+          <button class="btn ghost sm" type="submit">禁言</button></form>
+        <form method="post" action="{{ url_for('mod_user_unmute', uid=u['id']) }}" style="display:inline">
+          <button class="btn ghost sm" type="submit">解禁</button></form>
+        <form method="post" action="{{ url_for('admin_user_ban', uid=u['id']) }}" style="display:inline">
+          <input type="hidden" name="on" value="{{ '0' if u['status']=='banned' else '1' }}">
           <button class="btn {{ 'ghost' if u['status']=='banned' else '' }} sm" type="submit">
             {{ '解封' if u['status']=='banned' else '封禁' }}</button></form>
         {% else %}<span class="muted">—</span>{% endif %}

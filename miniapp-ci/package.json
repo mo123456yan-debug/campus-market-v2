@@ -1,0 +1,12 @@
+{
+  "name": "campus-miniapp-ci",
+  "version": "1.0.0",
+  "private": true,
+  "description": "校园集市小程序：命令行上传（体验版/审核版）",
+  "scripts": {
+    "upload": "node upload.js"
+  },
+  "dependencies": {
+    "miniprogram-ci": "^2.0.14"
+  }
+}

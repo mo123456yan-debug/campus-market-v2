@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view class="card">
     <view class="label">申请接入</view>
     <view class="muted">校园周边商家 / 社团服务可以申请出现在「第三方」页</view>

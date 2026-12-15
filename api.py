@@ -146,7 +146,13 @@ def user_view(u):
     return {"id": u["id"], "username": u["username"], "nickname": u["nickname"],
             "role": u["role"], "college": u["college"] or "", "realname": u["realname"] or "",
             "phone": u["phone"] or "", "balance": money(w["available"]),
-            "frozen": money(w["frozen"])}
+            "frozen": money(w["frozen"]),
+            "avatar": u["avatar"] if "avatar" in u.keys() else "",
+            "avatar_url": c.avatar_of(u),
+            "signature": (u["signature"] if "signature" in u.keys() else "") or "",
+            "school": u["school"] or "",
+            "muted": c.is_muted(u),
+            "muted_until": (u["muted_until"] if "muted_until" in u.keys() else "") or ""}
 
 
 @api_bp.get("/me")
@@ -190,13 +196,75 @@ def partners():
     return ok(items=items, groups=groups, total=len(items))
 
 
+@api_bp.get("/user/<int:uid>")
+def user_profile(uid):
+    """作者主页：全部在售内容 + 综合信用 + 签（小程序点头像进这里）"""
+    c = core()
+    db = c.get_db()
+    u = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not u:
+        return err("用户不存在", 404)
+    rep = c.reputation(uid)
+    rows = db.execute("SELECT c.*, cat.name AS cat_name FROM contents c "
+                      "JOIN categories cat ON cat.id=c.cat_id "
+                      "WHERE c.user_id=? AND c.audit='online' AND c.status='open' "
+                      "ORDER BY c.id DESC LIMIT 60", (uid,)).fetchall()
+    items = []
+    for it in rows:
+        d = {"id": it["id"], "form": it["form"], "form_cn": c.FORMS.get(it["form"], ""),
+             "excerpt": c.excerpt(it["body"] or it["title"], 96), "cat": it["cat_name"],
+             "views": it["views"], "time": it["created_at"][5:16], "cover": it["cover"] or ""}
+        if it["form"] == "trade":
+            sk = db.execute("SELECT MIN(price) p FROM skus WHERE content_id=?", (it["id"],)).fetchone()
+            d["price"] = money(sk["p"])
+        elif it["form"] == "help":
+            h = db.execute("SELECT reward,quota,taken FROM help_req WHERE content_id=?", (it["id"],)).fetchone()
+            d["reward"] = money(h["reward"]) if h else 0
+            d["quota"] = h["quota"] if h else 1
+            d["taken"] = h["taken"] if h else 0
+        items.append(d)
+    return ok(user={"id": u["id"], "nickname": u["nickname"], "college": u["college"] or "",
+                    "school": u["school"] or "", "signature": u["signature"] or "",
+                    "avatar_url": c.avatar_of(u), "joined": (u["created_at"] or "")[:10]},
+              reputation=rep, items=items)
+
+
+@api_bp.post("/me/profile")
+def me_profile():
+    """改头像 / 昵称 / 签名"""
+    if not need_user():
+        return err("未登录", 401)
+    c = core()
+    db = c.get_db()
+    d = body()
+    fields, args = [], []
+    if d.get("nickname"):
+        nick = str(d["nickname"]).strip()[:20]
+        if len(nick) < 2:
+            return err("昵称至少 2 个字")
+        fields.append("nickname=?")
+        args.append(nick)
+    if "signature" in d:
+        fields.append("signature=?")
+        args.append(str(d["signature"]).strip()[:60])
+    if "avatar" in d:
+        fields.append("avatar=?")
+        args.append(str(d["avatar"]).strip()[:300])
+    if fields:
+        args.append(g.user["id"])
+        db.execute("UPDATE users SET " + ",".join(fields) + " WHERE id=?", args)
+        db.commit()
+    u = db.execute("SELECT * FROM users WHERE id=?", (g.user["id"],)).fetchone()
+    return ok(user=user_view(u))
+
+
 @api_bp.get("/feed")
 def feed():
     c = core()
     db = c.get_db()
     cat = request.args.get("cat", "")
     q = request.args.get("q", "").strip()
-    sql = ("SELECT c.*, u.nickname, u.college, cat.name AS cat_name FROM contents c "
+    sql = ("SELECT c.*, u.id AS uid, u.nickname, u.college, u.avatar, cat.name AS cat_name FROM contents c "
            "JOIN users u ON u.id=c.user_id JOIN categories cat ON cat.id=c.cat_id "
            "WHERE c.audit='online' AND c.status='open'")
     params = []
@@ -212,6 +280,7 @@ def feed():
         d = {"id": it["id"], "form": it["form"], "form_cn": c.FORMS.get(it["form"], ""),
              "body": it["body"] or it["title"], "excerpt": c.excerpt(it["body"] or it["title"], 96),
              "nickname": it["nickname"], "college": it["college"] or "",
+             "uid": it["uid"], "avatar_url": c.avatar_of(it),
              "cat": it["cat_name"], "views": it["views"], "time": it["created_at"][5:16],
              "cover": it["cover"] or ""}
         if it["form"] == "trade":
@@ -308,10 +377,28 @@ def publish():
     if not safe:
         return err(msg)
     title = (d.get("title") or "").strip() or text.replace("\n", " ")[:40]
-    cur = db.execute("INSERT INTO contents (user_id,cat_id,form,title,body,cover,contact,audit,status,views,created_at)"
-                     " VALUES (?,?,?,?,?,?,?,'pending','open',0,?)",
+    if c.is_muted(g.user):
+        return err("你已被禁言，暂时不能发布")
+
+    # 求助 / 代取：人数 × 单人报酬 = 应付总额，发布即从余额托管
+    h_quota, h_unit, h_total, h_deadline = 1, 0.0, 0.0, ""
+    if cat["form"] == "help":
+        h_quota = max(1, int(d.get("quota") or 1))
+        h_unit = max(0.0, money(d.get("reward")))
+        h_total = round(h_unit * h_quota, 2)
+        dl = (d.get("deadline") or "").strip()
+        h_deadline = (dl + " 23:59:59") if len(dl) == 10 else ""
+        if h_total > 0:
+            w = c.ensure_wallet(g.user["id"])
+            if round(w["available"], 2) + 1e-9 < h_total:
+                return err(f"需先托管 ¥{h_total:.2f}（{h_quota} 人 × ¥{h_unit:.2f}），余额不足")
+
+    audit = "online" if c.auto_audit_for(cat["form"]) else "pending"
+    sid = g.user["school_id"] or c.school_id_by_name(db, g.user["school"])
+    cur = db.execute("INSERT INTO contents (user_id,cat_id,form,title,body,cover,contact,audit,status,views,school_id,created_at)"
+                     " VALUES (?,?,?,?,?,?,?,?,'open',0,?,?)",
                      (g.user["id"], cat["id"], cat["form"], title, text, d.get("cover") or "",
-                      (d.get("contact") or "").strip(), now()))
+                      (d.get("contact") or "").strip(), audit, sid, now()))
     cid = cur.lastrowid
     if cat["form"] == "trade":
         price = money(d.get("price"))
@@ -321,13 +408,22 @@ def publish():
         db.execute("INSERT INTO skus (content_id,name,price,stock) VALUES (?,?,?,?)",
                    (cid, "默认", price, stock))
     elif cat["form"] == "help":
-        reward = money(d.get("reward"))
-        quota = max(1, int(d.get("quota") or 1))
-        db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed) VALUES (?,?,?,0,?,0)",
-                   (cid, reward, quota, d.get("deadline") or ""))
+        escrowed = 0
+        if h_total > 0:
+            if not c.debit(g.user["id"], h_total, "悬赏托管", f"help:{cid}"):
+                db.rollback()
+                return err("余额不足，发布未生效")
+            c.platform_in(h_total, "悬赏托管入账", f"help:{cid}")
+            escrowed = 1
+        db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed,amount_total,settled)"
+                   " VALUES (?,?,?,0,?,?,?,0)",
+                   (cid, h_unit, h_quota, h_deadline, escrowed, h_total))
     db.commit()
-    need_escrow = (cat["form"] == "help" and money(d.get("reward")) > 0)
-    return ok(cid=cid, need_escrow=need_escrow, msg="已提交，等待审核")
+    if cat["form"] == "help" and h_total > 0:
+        c.notify(g.user["id"], "notice", "悬赏已托管",
+                 f"已托管 ¥{h_total:.2f}（{h_quota} 人 × ¥{h_unit:.2f}），到期未被接满将退回余额。", f"c:{cid}")
+    return ok(cid=cid, need_escrow=False, audited=(audit == "online"),
+              amount_total=h_total, msg="已发布" if audit == "online" else "已提交，等待审核")
 
 
 @api_bp.post("/upload")

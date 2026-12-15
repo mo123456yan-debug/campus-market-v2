@@ -1,5 +1,7 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 Page({
+  behaviors: [fontBehavior],
   data: {
     cats: [], catIndex: 0, form: '', text: '', price: '', stock: 1,
     reward: '', quota: 1, deadline: '', total: 0, balance: 0,

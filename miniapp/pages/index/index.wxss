@@ -1,4 +1,9 @@
 .searchbar { margin-bottom: 16rpx; }
+.schoolbar { display: flex; align-items: center; background: #fff; border-radius: 16rpx; padding: 20rpx 24rpx; margin-bottom: 16rpx; }
+.schoolbar-ico { width: 56rpx; height: 56rpx; line-height: 56rpx; text-align: center; border-radius: 16rpx; background: #2f6bff; color: #fff; font-weight: 700; font-size: 26rpx; margin-right: 16rpx; }
+.schoolbar-main { flex: 1; }
+.schoolbar-name { display: block; font-size: 28rpx; font-weight: 600; }
+.schoolbar-go { font-size: 24rpx; color: #2f6bff; font-weight: 600; }
 .search { background: #fff; border-radius: 40rpx; padding: 18rpx 28rpx; font-size: 26rpx; }
 .cats { white-space: nowrap; margin-bottom: 16rpx; }
 .cat { display: inline-block; padding: 10rpx 26rpx; background: #fff; border-radius: 30rpx; margin-right: 14rpx; font-size: 26rpx; color: #666; }

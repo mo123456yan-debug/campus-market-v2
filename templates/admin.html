@@ -251,8 +251,8 @@
   </div>
 
   {% if d['partners_online'] %}
-  <div class="box"><table class="tb">
-    <tr><th style="width:32%">名称</th><th style="width:32%">地址</th><th style="width:70px;white-space:nowrap">权重</th><th style="width:150px;white-space:nowrap">状态</th><th style="white-space:nowrap">操作</th></tr>
+  <div class="box"><table class="tb" style="table-layout:fixed;width:100%">
+    <tr><th style="width:30%">名称</th><th style="width:26%">地址</th><th style="width:70px;white-space:nowrap">权重</th><th style="width:150px;white-space:nowrap">状态</th><th style="white-space:nowrap">操作</th></tr>
     {% for p in d['partners_online'] %}
     <tr>
       <td>
@@ -261,11 +261,11 @@
       </td>
       <td class="muted" style="font-size:12px"><div style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ p['url'] }}">{{ p['url'] }}</div></td>
       <td class="muted">{{ p['weight'] }}</td>
-      <td style="white-space:nowrap">
+      <td style="line-height:2.1">
         <span style="display:inline-block;padding:1px 7px;border-radius:9px;font-size:11.5px;font-weight:600;margin-right:4px;{% if p['visible'] %}background:#e8f7ee;color:#128a4b{% else %}background:#fdecec;color:#c0392b{% endif %}">{{ '显示' if p['visible'] else '隐藏' }}</span>
         <span style="display:inline-block;padding:1px 7px;border-radius:9px;font-size:11.5px;font-weight:600;{% if p['status']=='online' %}background:#e8f7ee;color:#128a4b{% else %}background:#eef0f4;color:#5b6273{% endif %}">{{ '在线' if p['status']=='online' else '已下架' }}</span>
       </td>
-      <td style="white-space:nowrap">
+      <td style="line-height:2.1">
         <form method="post" action="{{ url_for('admin_partner_move', pid=p['id']) }}" style="display:inline">
           <input type="hidden" name="dir" value="up"><button class="btn ghost sm" type="submit" title="上移">↑</button></form>
         <form method="post" action="{{ url_for('admin_partner_move', pid=p['id']) }}" style="display:inline">

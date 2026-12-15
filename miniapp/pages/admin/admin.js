@@ -30,7 +30,7 @@ Page({
   behaviors: [fontBehavior],
   data: {
     tab: 'audit', stats: {}, contents: [], contentItems: [], cats: [], users: [], withdraws: [],
-    partners: [], partnerAll: [], disputes: [], pay: {}, flags: PAY_FLAGS, fields: PAY_FIELDS,
+    partners: [], partnerAll: [], disputes: [], pay: {}, paySet: {}, flags: PAY_FLAGS, fields: PAY_FIELDS,
     catForm: { name: '', form: 'post', weight: 100, visible: 1 },
     notice: { title: '', body: '' }
   },
@@ -53,6 +53,7 @@ Page({
       }
       if (d.disputes) patch.disputes = d.disputes
       if (d.pay) patch.pay = d.pay
+      if (d.pay_set) patch.paySet = d.pay_set
       this.setData(patch)
     }).catch(e => api.toast(e.msg)).then(() => done && done())
   },

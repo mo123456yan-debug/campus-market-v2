@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view class="card">
     <view class="label">评价这次{{kind=='help'?'互助':'交易'}}（五星制）</view>
     <view class="stars">

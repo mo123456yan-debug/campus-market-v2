@@ -1,7 +1,9 @@
 const api = require('../../utils/api')
 const sub = require('../../utils/subscribe')
+const fontBehavior = require('../../utils/fontmode.js')
 const ST = { unpaid: '待付款', paid: '待交付', shipped: '待收货', done: '已完成', closed: '已关闭', refunding: '退款中', refunded: '已退款' }
 Page({
+  behaviors: [fontBehavior],
   data: { id: 0, o: null, stCn: '', paying: false, channel: 'balance', channels: [] },
   onLoad(opt) { this.setData({ id: Number(opt.id) }); this.load() },
   onShow() { if (this.data.id) this.load() },

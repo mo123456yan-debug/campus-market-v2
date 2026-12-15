@@ -148,6 +148,27 @@ def main():
     db.execute("INSERT INTO reviews (kind,ref_id,content_id,school_id,from_id,to_id,stars,comment,created_at)"
                " VALUES ('help',?,?,1,5,1,4,'取件很快，就是晚了十分钟',?)", (hid, c5, ts(1, 5)))
 
+    # 校园周边：店铺 + 五星评价
+    shops = [
+        ("兰州牛肉面（西门）", "美食", "学校西门对面 30 米", "人均 12，牛肉给得多", 1),
+        ("蜜雪冰城（正门口）", "饮品", "正门东侧 20 米", "柠檬水 4 元，夏天排队", 1),
+        ("桌游吧·伍贰零", "娱乐", "地铁口 B 出口 2 楼", "包间 30/小时，可自带零食", 1),
+    ]
+    shop_ids = []
+    for name, kind, addr, intro, sid in shops:
+        db.execute("INSERT INTO shops (school_id,name,kind,address,intro,created_by,status,created_at)"
+                   " VALUES (?,?,?,?,?,2,'on',?)", (sid, name, kind, addr, intro, ts(2)))
+        shop_ids.append(db.execute("SELECT last_insert_rowid() id").fetchone()["id"])
+    shop_rev = [
+        (shop_ids[0], 2, 1, 5, "牛肉面 11 块，加肉 4 块，汤很香"),
+        (shop_ids[0], 3, 1, 4, "味道不错，就是中午人多要等"),
+        (shop_ids[1], 4, 1, 4, "价格便宜，甜度可以选"),
+        (shop_ids[2], 5, 1, 3, "环境一般，桌游种类挺多"),
+    ]
+    for shop_id, uid, sid, stars, cm in shop_rev:
+        db.execute("INSERT INTO shop_reviews (shop_id,user_id,school_id,stars,comment,created_at)"
+                   " VALUES (?,?,?,?,?,?)", (shop_id, uid, sid, stars, cm, ts(1, 4)))
+
     # 平台配置：管理员联系方式（第三方接入审核提示）
     db.execute("INSERT OR REPLACE INTO settings (k,v) VALUES ('admin_contact','13800000000（微信同号）')")
 

@@ -16,10 +16,10 @@
   <a class="{{ 'on' if tab=='users' }}" href="{{ url_for('admin', tab='users') }}">用户</a>
   <a class="{{ 'on' if tab=='banreq' }}" href="{{ url_for('admin', tab='banreq') }}">封禁申请 {{ d['pend_ban'] }}</a>
   <a class="{{ 'on' if tab=='rule' }}" href="{{ url_for('admin', tab='rule') }}">审批规则</a>
+  <a class="{{ 'on' if tab=='partners' }}" href="{{ url_for('admin', tab='partners') }}">第三方接入 {{ d['partners']|length }}</a>
   {% if is_admin %}
   <a class="{{ 'on' if tab=='schools' }}" href="{{ url_for('admin', tab='schools') }}">学校 {{ d['schools']|length }}</a>
   <a class="{{ 'on' if tab=='cats' }}" href="{{ url_for('admin', tab='cats') }}">分类管理</a>
-  <a class="{{ 'on' if tab=='partners' }}" href="{{ url_for('admin', tab='partners') }}">第三方接入 {{ d['partners']|length }}</a>
   <a class="{{ 'on' if tab=='withdraw' }}" href="{{ url_for('admin', tab='withdraw') }}">提现 {{ d['withdraws']|length }}</a>
   <a class="{{ 'on' if tab=='dispute' }}" href="{{ url_for('admin', tab='dispute') }}">退款/争议 {{ d['disputes']|length }}</a>
   <a class="{{ 'on' if tab=='notice' }}" href="{{ url_for('admin', tab='notice') }}">公告</a>
@@ -29,24 +29,38 @@
 
 {% if tab == 'content' %}
   <div class="box" style="padding:14px 16px">
-    <b style="font-size:14px">在线内容（可删帖并自动退回未结算的托管悬赏）</b>
+    <b style="font-size:14px">内容管理（全部在线内容，逐条可排序 / 可隐藏 / 可上下架）</b>
     <p class="muted" style="font-size:12px;margin:6px 0 0">
-      {% if is_admin %}全站范围{% else %}仅 {{ my_school['name'] if my_school else '本校' }}{% endif %} · 共 {{ d['open']|length }} 条
+      {% if is_admin %}全站范围{% else %}仅 {{ my_school['name'] if my_school else '本校' }}{% endif %} · 共 {{ d['open']|length }} 条 ·
+      排序＝置顶：置顶的内容排到首页最前面；隐藏＝仍在架但从首页/校园页/他人主页消失；下架＝整条撤下但历史仍可打开；删除＝彻底移除并退回未结算的托管悬赏
     </p>
   </div>
   {% if d['open'] %}
   <div class="box"><table class="tb">
-    <tr><th>内容</th><th>分类</th><th>学校</th><th>发布人</th><th>操作</th></tr>
+    <tr><th>内容</th><th>分类</th><th>学校</th><th>发布人</th><th>权重</th><th>显示</th><th>状态</th><th>操作</th></tr>
     {% for c in d['open'] %}
     <tr>
       <td><a href="{{ url_for('content_detail', cid=c['id']) }}" style="font-weight:600">{{ c['title'][:22] }}</a></td>
       <td>{{ c['cat_name'] }}</td>
       <td class="muted">{{ c['school_name'] or '—' }}</td>
       <td>{{ c['nickname'] }}</td>
+      <td class="muted">{{ c['weight'] if c['weight'] is not none else 100 }}</td>
+      <td>{{ '显示' if c['visible'] else '已隐藏' }}</td>
+      <td>{{ '在架' if c['status']=='open' else ('已下架' if c['status']=='closed' else c['status']) }}</td>
       <td style="white-space:nowrap">
+        <form method="post" action="{{ url_for('admin_content_action', cid=c['id'], action='top') }}" style="display:inline">
+          <button class="btn ghost sm" type="submit" title="置顶到首页最前">↑ 置顶</button></form>
+        {% if (c['weight'] or 100) < 100 %}
+        <form method="post" action="{{ url_for('admin_content_action', cid=c['id'], action='untop') }}" style="display:inline">
+          <button class="btn ghost sm" type="submit">↓ 取消置顶</button></form>
+        {% endif %}
+        <form method="post" action="{{ url_for('admin_content_action', cid=c['id'], action='hide' if c['visible'] else 'show') }}" style="display:inline">
+          <button class="btn ghost sm" type="submit">{{ '隐藏' if c['visible'] else '显示' }}</button></form>
+        <form method="post" action="{{ url_for('admin_content_action', cid=c['id'], action='off' if c['status']=='open' else 'on') }}" style="display:inline">
+          <button class="btn ghost sm" type="submit">{{ '下架' if c['status']=='open' else '上架' }}</button></form>
         <form method="post" action="{{ url_for('mod_content_remove', cid=c['id']) }}" style="display:inline-flex;gap:6px"
               onsubmit="return confirm('确认删除这条内容？托管中的悬赏会退回发布者余额');">
-          <input type="text" name="reason" placeholder="删除原因" style="width:120px">
+          <input type="text" name="reason" placeholder="删除原因" style="width:110px">
           <button class="btn ghost sm" type="submit">删除</button>
         </form>
       </td>
@@ -162,74 +176,142 @@
         <option value="help">映射到求助</option>
         <option value="post">映射到帖子</option>
       </select>
-      <input type="number" name="weight" value="100" title="排序权重">
+      <input type="number" name="weight" value="100" title="排序权重，数字越小越靠前">
       <label class="check" style="margin:0"><input type="checkbox" name="visible" checked> 展示</label>
       <button class="btn sm" type="submit">添加</button>
     </form>
   </div>
 
   <div class="box"><table class="tb">
-    <tr><th>名称</th><th>类型</th><th>映射形态</th><th>权重</th><th>可见</th><th>内容数</th><th>操作</th></tr>
+    <tr><th>顺序</th><th>名称</th><th>映射形态</th><th>权重</th><th>显示</th><th>状态</th><th>内容数</th><th>操作</th></tr>
     {% for c in d['cats'] %}
     <tr>
+      <td class="muted">{{ loop.index }}</td>
       <td style="font-weight:600">{{ c['name'] }}</td>
-      <td>{{ '常驻' if c['ctype']=='fixed' else '运营' }}</td>
       <td>{{ FORMS.get(c['form'], '外链') }}</td>
       <td>{{ c['weight'] }}</td>
-      <td>{{ '是' if c['visible'] else '否' }}</td>
+      <td>{{ '显示' if c['visible'] else '已隐藏' }}</td>
+      <td>{{ '在架' if c['status']=='on' else '已下架' }}</td>
       <td>{{ c['cnt'] }}</td>
       <td style="white-space:nowrap">
-        {% if c['ctype'] == 'ops' %}
-          <form method="post" action="{{ url_for('admin_cat_action', cid=c['id'], action='toggle') }}" style="display:inline">
-            <button class="btn ghost sm" type="submit">{{ '隐藏' if c['visible'] else '显示' }}</button></form>
-          {% if c['status'] == 'on' %}
-          <form method="post" action="{{ url_for('admin_cat_action', cid=c['id'], action='archive') }}" style="display:inline">
-            <button class="btn ghost sm" type="submit">下架</button></form>
-          {% else %}
-          <form method="post" action="{{ url_for('admin_cat_action', cid=c['id'], action='restore') }}" style="display:inline">
-            <button class="btn sm" type="submit">恢复</button></form>
-          {% endif %}
-        {% else %}<span class="muted">固定</span>{% endif %}
+        <form method="post" action="{{ url_for('admin_cat_action', cid=c['id'], action='up') }}" style="display:inline">
+          <button class="btn ghost sm" type="submit" title="上移">↑</button></form>
+        <form method="post" action="{{ url_for('admin_cat_action', cid=c['id'], action='down') }}" style="display:inline">
+          <button class="btn ghost sm" type="submit" title="下移">↓</button></form>
+        <form method="post" action="{{ url_for('admin_cat_action', cid=c['id'], action='toggle') }}" style="display:inline">
+          <button class="btn ghost sm" type="submit">{{ '隐藏' if c['visible'] else '显示' }}</button></form>
+        {% if c['status'] == 'on' %}
+        <form method="post" action="{{ url_for('admin_cat_action', cid=c['id'], action='archive') }}" style="display:inline">
+          <button class="btn ghost sm" type="submit">下架</button></form>
+        {% else %}
+        <form method="post" action="{{ url_for('admin_cat_action', cid=c['id'], action='restore') }}" style="display:inline">
+          <button class="btn sm" type="submit">上架</button></form>
+        {% endif %}
+        <details style="display:inline-block;margin-left:4px">
+          <summary class="muted" style="cursor:pointer;display:inline;font-size:12.5px">编辑</summary>
+          <form method="post" action="{{ url_for('admin_cat_save') }}"
+                style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
+            <input type="hidden" name="id" value="{{ c['id'] }}">
+            <input type="text" name="name" value="{{ c['name'] }}" style="width:110px">
+            <select name="form">
+              <option value="trade" {{ 'selected' if c['form']=='trade' }}>交易</option>
+              <option value="help" {{ 'selected' if c['form']=='help' }}>求助</option>
+              <option value="post" {{ 'selected' if c['form']=='post' }}>帖子</option>
+            </select>
+            <input type="number" name="weight" value="{{ c['weight'] }}" style="width:80px" title="权重">
+            <label class="check" style="margin:0"><input type="checkbox" name="visible" {{ 'checked' if c['visible'] }}> 展示</label>
+            <button class="btn sm" type="submit">保存</button>
+          </form>
+        </details>
       </td>
     </tr>
     {% endfor %}
   </table></div>
-  <div style="padding:10px 16px" class="muted">删除采用「下架归档」：历史内容仍可打开，但不再出现在首页与发布入口。</div>
+  <div style="padding:10px 16px" class="muted">
+    分类不再有「固定项」：每一个都能改名、改映射形态、拖动权重排序、隐藏显示、下架上架。
+    下架＝历史内容仍可打开但不再出现在首页与发布入口；隐藏＝从首页筛选条与发布页消失。
+  </div>
 
 {% elif tab == 'partners' %}
-  <div class="box" style="padding:12px 14px 4px">
-    <b style="font-size:13.5px">前台展示顺序（拓展功能页已取消分类，完全按这里的顺序）</b>
+  <div class="box" style="padding:12px 14px 10px">
+    <b style="font-size:13.5px">第三方接入（拓展功能页完全按这里的顺序与开关展示）</b>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">
+      {% if is_admin %}管理员范围：全站所有学校的接入都能改（可改学校归属）{% else %}合伙人范围：只能改 {{ my_school['name'] if my_school else '本校' }} 的接入，学校归属不可改{% endif %}
+    </p>
+    <form method="post" action="{{ url_for('admin_partners_batch') }}" style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
+      {% if is_admin %}<span class="muted">一键（全部学校）：</span>{% else %}<span class="muted">一键（本校）：</span>{% endif %}
+      <button class="btn sm" type="submit" name="action" value="on_all">全部上架</button>
+      <button class="btn ghost sm" type="submit" name="action" value="off_all">全部下架</button>
+      <button class="btn ghost sm" type="submit" name="action" value="show_all">全部显示</button>
+      <button class="btn ghost sm" type="submit" name="action" value="hide_all">全部隐藏</button>
+      <span class="muted">（待审核与已驳回的不受影响）</span>
+    </form>
   </div>
+
   {% if d['partners_online'] %}
   <div class="box"><table class="tb">
-    <tr><th>#</th><th>名称</th><th>地址</th><th>点击</th><th>排序</th></tr>
+    <tr><th>#</th><th>名称</th><th>学校</th><th>地址</th><th>权重</th><th>显示</th><th>状态</th><th>点击</th><th>操作</th></tr>
     {% for p in d['partners_online'] %}
     <tr>
       <td class="muted">{{ loop.index }}</td>
       <td style="font-weight:600">{{ p['name'] }}</td>
-      <td class="muted" style="max-width:240px;word-break:break-all">{{ p['url'] }}</td>
+      <td class="muted">{{ p['school_name'] or '全站' }}</td>
+      <td class="muted" style="max-width:200px;word-break:break-all">{{ p['url'] }}</td>
+      <td class="muted">{{ p['weight'] }}</td>
+      <td>{{ '显示' if p['visible'] else '已隐藏' }}</td>
+      <td>{{ '在线' if p['status']=='online' else '已下架' }}</td>
       <td class="muted">{{ p['clicks'] }}</td>
       <td style="white-space:nowrap">
         <form method="post" action="{{ url_for('admin_partner_move', pid=p['id']) }}" style="display:inline">
-          <input type="hidden" name="dir" value="up"><button class="btn ghost sm" type="submit">↑</button></form>
+          <input type="hidden" name="dir" value="up"><button class="btn ghost sm" type="submit" title="上移">↑</button></form>
         <form method="post" action="{{ url_for('admin_partner_move', pid=p['id']) }}" style="display:inline">
-          <input type="hidden" name="dir" value="down"><button class="btn ghost sm" type="submit">↓</button></form>
+          <input type="hidden" name="dir" value="down"><button class="btn ghost sm" type="submit" title="下移">↓</button></form>
+        <form method="post" action="{{ url_for('admin_partner_action', pid=p['id'], action='hide' if p['visible'] else 'show') }}" style="display:inline">
+          <button class="btn ghost sm" type="submit">{{ '隐藏' if p['visible'] else '显示' }}</button></form>
+        <form method="post" action="{{ url_for('admin_partner_action', pid=p['id'], action='off' if p['status']=='online' else 'on') }}" style="display:inline">
+          <button class="btn ghost sm" type="submit">{{ '下架' if p['status']=='online' else '上架' }}</button></form>
+        <details style="display:inline-block;margin-left:4px">
+          <summary class="muted" style="cursor:pointer;display:inline;font-size:12.5px">编辑</summary>
+          <form method="post" action="{{ url_for('admin_partner_save', pid=p['id']) }}"
+                style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap;max-width:520px">
+            <input type="text" name="name" value="{{ p['name'] }}" style="width:120px" placeholder="名称">
+            <input type="text" name="subcat" value="{{ p['subcat'] or '' }}" style="width:90px" placeholder="子类">
+            <input type="text" name="url" value="{{ p['url'] or '' }}" style="width:220px" placeholder="跳转地址">
+            <input type="text" name="intro" value="{{ p['intro'] or '' }}" style="width:220px" placeholder="一句话简介">
+            <input type="number" name="weight" value="{{ p['weight'] }}" style="width:80px" title="权重，越小越靠前">
+            {% if is_admin %}
+            <select name="school_id">
+              <option value="0" {{ 'selected' if not p['school_id'] }}>全站</option>
+              {% for s in d['schools'] %}
+              <option value="{{ s['id'] }}" {{ 'selected' if p['school_id']==s['id'] }}>{{ s['name'] }}</option>
+              {% endfor %}
+            </select>
+            {% endif %}
+            <label class="check" style="margin:0"><input type="checkbox" name="visible" {{ 'checked' if p['visible'] }}> 展示</label>
+            <select name="status">
+              <option value="online" {{ 'selected' if p['status']=='online' }}>上架</option>
+              <option value="off" {{ 'selected' if p['status']=='off' }}>下架</option>
+            </select>
+            <button class="btn sm" type="submit">保存</button>
+          </form>
+        </details>
       </td>
     </tr>
     {% endfor %}
   </table></div>
-  {% else %}<div class="empty" style="padding:10px 16px">还没有在线服务</div>{% endif %}
+  {% else %}<div class="empty" style="padding:10px 16px">还没有已上架/已下架的接入</div>{% endif %}
 
   <div class="box" style="padding:12px 14px 4px"><b style="font-size:13.5px">待审核接入申请</b></div>
   {% if d['partners'] %}
   <div class="box"><table class="tb">
-    <tr><th>名称</th><th>地址</th><th>子类</th><th>申请人</th><th>操作</th></tr>
+    <tr><th>名称</th><th>地址</th><th>子类</th><th>申请人</th><th>学校</th><th>操作</th></tr>
     {% for p in d['partners'] %}
     <tr>
       <td style="font-weight:600">{{ p['name'] }}</td>
       <td class="muted" style="max-width:240px;word-break:break-all">{{ p['url'] }}</td>
       <td>{{ p['subcat'] }}</td>
       <td>{{ p['nickname'] }}</td>
+      <td class="muted">{{ p['school_name'] or '全站' }}</td>
       <td style="white-space:nowrap">
         <form method="post" action="{{ url_for('admin_audit', kind='partner', oid=p['id']) }}" style="display:inline">
           <input type="hidden" name="result" value="ok"><button class="btn sm" type="submit">通过</button></form>

@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view class="h1">拓展功能</view>
   <view class="muted mb">校内第三方服务入口，点击复制链接后在浏览器打开。顺序由管理员后台设定，平台不对其服务质量与资金安全负责。</view>
 

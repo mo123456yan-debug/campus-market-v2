@@ -20,22 +20,30 @@ def main():
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
 
+    # 学校（固定 id，方便下面直接引用；只有带合伙人的学校才开放注册/加入）
+    for sid, name in [(1, "甘肃中医药大学"), (2, "兰州大学")]:
+        db.execute("INSERT OR IGNORE INTO schools (id,name,status,created_at) VALUES (?,?,'on',?)",
+                   (sid, name, ts(40)))
+
     # 用户
     users = [
-        ("admin", "平台管理员", "admin123", "学生工作处", "admin"),
-        ("lin", "小林", "123456", "公共卫生学院", "student"),
-        ("zhou", "周周", "123456", "药学院", "student"),
-        ("wang", "王珂", "123456", "针灸推拿学院", "student"),
-        ("liyue", "李月", "123456", "护理学院", "student"),
-        ("hezuo", "打印店老王", "123456", "校内商户", "partner"),
+        ("admin", "平台管理员", "admin123", "学生工作处", "admin", 1),
+        ("lin", "小林", "123456", "公共卫生学院", "student", 1),
+        ("zhou", "周周", "123456", "药学院", "student", 1),
+        ("wang", "王珂", "123456", "针灸推拿学院", "student", 1),
+        ("liyue", "李月", "123456", "护理学院", "student", 1),
+        ("hezuo", "打印店老王", "123456", "校内商户", "partner", 1),
+        ("zhang", "张老师", "123456", "后勤服务中心", "partner", 2),
     ]
-    for i, (u, n, p, col, role) in enumerate(users):
-        db.execute("INSERT INTO users (username,nickname,password_hash,school,college,role,status,realname,phone,created_at)"
-                   " VALUES (?,?,?,?,?,?, 'active', ?, '', ?)",
-                   (u, n, generate_password_hash(p), "甘肃中医药大学", col, role,
-                    "小林" if u == "lin" else "", ts(30 - i)))
+    for i, (u, n, p, col, role, sid) in enumerate(users):
+        db.execute("INSERT INTO users (username,nickname,password_hash,school,college,role,status,realname,phone,school_id,created_at)"
+                   " VALUES (?,?,?,?,?,?, 'active', ?, '', ?, ?)",
+                   (u, n, generate_password_hash(p), "甘肃中医药大学" if sid == 1 else "兰州大学",
+                    col, role, "小林" if u == "lin" else "", sid, ts(30 - i)))
+        db.execute("INSERT OR IGNORE INTO user_schools (user_id,school_id,created_at) VALUES (?,?,?)",
+                   (i + 1, sid, ts(30 - i)))
     # 钱包
-    for uid, amt in [(0, 0), (1, 500), (2, 120), (3, 80), (4, 50), (5, 30), (6, 200)]:
+    for uid, amt in [(0, 0), (1, 500), (2, 120), (3, 80), (4, 50), (5, 30), (6, 200), (7, 60)]:
         db.execute("INSERT INTO wallets (user_id,available,frozen,pending) VALUES (?,?,0,0)", (uid, amt))
 
     # 分类
@@ -81,18 +89,22 @@ def main():
     # 求助 5：代取（已托管）
     c5 = add_content(5, 4, "help", "帮取三个快递，送到二号楼（悬赏 10 元）",
                      "两个中通一个菜鸟，都在南门驿站，取件码私聊发你。今天 18:00 前送到二号楼 302 即可。", days=0, views=22)
-    db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed) VALUES (?,10,1,0,?,1)",
+    db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed,amount_total,settled)"
+               " VALUES (?,10,1,0,?,1,10,0)",
                (c5, (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")))
 
-    # 求助 6：无报酬
-    c6 = add_content(4, 2, "help", "求推荐能自习到 10 点半的教室",
+    # 求助 6：已在平台托管的低额悬赏
+    c6 = add_content(4, 2, "help", "求推荐能自习到 10 点半的教室（送 ¥3 红包）",
                      "图书馆位置太抢手，想找个人少、有插座的教室，晚上能待到 10 点半那种。", days=1, views=38)
-    db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed) VALUES (?,0,3,1,'',1)", (c6,))
+    db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed,amount_total,settled)"
+               " VALUES (?,3,3,1,?,1,9,0)",
+               (c6, (datetime.now() + timedelta(days=4)).strftime("%Y-%m-%d")))
 
     # 求助 7：搬宿舍（已托管，已有人接单）
     c7 = add_content(2, 2, "help", "周六下午帮忙搬宿舍，2 人，各 20 元",
                      "从 3 号楼搬到 6 号楼，东西不多：两个行李箱、一箱书、一个收纳箱。\n周六 14:00 开始，大概一小时。", days=0, views=17)
-    db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed) VALUES (?,20,2,1,?,1)",
+    db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed,amount_total,settled)"
+               " VALUES (?,20,2,1,?,1,40,0)",
                (c7, (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d")))
     db.execute("INSERT INTO help_orders (content_id,helper_id,status,created_at) VALUES (?,?,'working',?)",
                (c7, 4, ts(0, 2)))
@@ -120,12 +132,24 @@ def main():
                (c3, 3, 4, 2, ts(0, 3), ts(0, 2)))
 
     # 第三方
-    db.execute("INSERT INTO partners (user_id,name,subcat,intro,url,status,clicks,weight,created_at)"
-               " VALUES (?,?,?,?,?,'online',126,10,?)",
+    db.execute("INSERT INTO partners (user_id,name,subcat,intro,url,status,clicks,weight,school_id,created_at)"
+               " VALUES (?,?,?,?,?,'online',126,10,1,?)",
                (6, "三教自助打印", "打印复印", "A4 黑白 0.1 元/页，扫码即取，支持装订", "https://example.com/print", ts(6)))
-    db.execute("INSERT INTO partners (user_id,name,subcat,intro,url,status,clicks,weight,created_at)"
-               " VALUES (?,?,?,?,?,'pending',0,100,?)",
-               (2, "校园洗衣代收", "生活服务", "下单后上门取衣，48 小时送回", "https://example.com/wash", ts(1)))
+    db.execute("INSERT INTO partners (user_id,name,subcat,intro,url,status,clicks,weight,school_id,created_at)"
+               " VALUES (?,?,?,?,?,'pending',0,100,1,?)",
+               (7, "校园洗衣代收", "生活服务", "下单后上门取衣，48 小时送回", "https://example.com/wash", ts(1)))
+
+    # 五星评价（信用分来源）：已完成订单 + 一条已结算互助
+    db.execute("INSERT INTO reviews (kind,ref_id,content_id,school_id,from_id,to_id,stars,comment,created_at)"
+               " VALUES ('order',1,?,1,2,3,5,'耳机和描述一致，交付很准时',?)", (c1, ts(1, 1)))
+    db.execute("INSERT INTO help_orders (content_id,helper_id,status,created_at) VALUES (?,1,'done',?)",
+               (c5, ts(2)))
+    hid = db.execute("SELECT last_insert_rowid() id").fetchone()["id"]
+    db.execute("INSERT INTO reviews (kind,ref_id,content_id,school_id,from_id,to_id,stars,comment,created_at)"
+               " VALUES ('help',?,?,1,5,1,4,'取件很快，就是晚了十分钟',?)", (hid, c5, ts(1, 5)))
+
+    # 平台配置：管理员联系方式（第三方接入审核提示）
+    db.execute("INSERT OR REPLACE INTO settings (k,v) VALUES ('admin_contact','13800000000（微信同号）')")
 
     # 公告
     db.execute("INSERT INTO announcements (title,body,push,author_id,created_at) VALUES (?,?,1,?,?)",

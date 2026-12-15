@@ -201,12 +201,13 @@ def cats():
 def partners():
     db = core().get_db()
     rows = db.execute("SELECT id,name,subcat,intro,url,clicks FROM partners "
-                      "WHERE status='online' ORDER BY weight ASC, clicks DESC, id DESC").fetchall()
+                      "WHERE status='online' ORDER BY weight ASC, id ASC").fetchall()
     items = [{"id": r["id"], "name": r["name"], "subcat": r["subcat"] or "其他服务",
               "intro": r["intro"] or "", "url": r["url"] or "", "clicks": r["clicks"]} for r in rows]
     groups = {}
     for it in items:
         groups.setdefault(it["subcat"], []).append(it)
+    # items 已按后台排序（取消分类），groups 仅保留兼容旧客户端
     return ok(items=items, groups=groups, total=len(items))
 
 
@@ -246,6 +247,109 @@ def user_profile(uid):
               reviews=[{"nickname": r["nickname"], "stars": r["stars"], "comment": r["comment"] or "",
                         "time": (r["created_at"] or "")[:16],
                         "avatar_url": c.avatar_of(r)} for r in c.reviews_about(uid, 20)])
+
+
+# ---------------- 校园周边（小程序同步接口） ----------------
+def _shop_stat(db, sid):
+    row = db.execute("SELECT COUNT(*) n, AVG(stars) a FROM shop_reviews WHERE shop_id=?",
+                     (sid,)).fetchone()
+    n = row["n"] or 0
+    return {"n": n, "avg": round(row["a"] or 0, 2) if n else 0,
+            "score": round((row["a"] or 0) * 20) if n else 0}
+
+
+@api_bp.get("/shops")
+def shops_list():
+    c = core()
+    db = c.get_db()
+    cur = c.current_school(g.user) if g.user else None
+    sid = cur["id"] if cur else 0
+    rows = db.execute(
+        "SELECT s.*, (SELECT COUNT(*) FROM shop_reviews r WHERE r.shop_id=s.id) n,"
+        " (SELECT AVG(stars) FROM shop_reviews r WHERE r.shop_id=s.id) a "
+        "FROM shops s WHERE s.status='on' AND (?=0 OR s.school_id=?) "
+        "ORDER BY (a IS NULL), a DESC, n DESC, s.id DESC", (sid, sid)).fetchall()
+    return ok(school=(cur["name"] if cur else ""), kinds=c.SHOP_KINDS,
+              items=[{"id": x["id"], "name": x["name"], "kind": x["kind"] or "",
+                      "address": x["address"] or "", "intro": x["intro"] or "",
+                      "n": x["n"], "avg": round(x["a"] or 0, 2) if x["n"] else 0}
+                     for x in rows])
+
+
+@api_bp.post("/shop")
+def shop_create():
+    if not need_user():
+        return err("未登录", 401)
+    c = core()
+    db = c.get_db()
+    cur = c.current_school(g.user)
+    if not cur:
+        return err("请先选择所在学校")
+    d = body()
+    name = (d.get("name") or "").strip()
+    if not (2 <= len(name) <= 30):
+        return err("店铺名称需 2-30 个字")
+    kind = (d.get("kind") or "美食").strip()
+    if kind not in c.SHOP_KINDS:
+        kind = "其他"
+    dup = db.execute("SELECT id FROM shops WHERE school_id=? AND name=?",
+                     (cur["id"], name)).fetchone()
+    if dup:
+        return ok(id=dup["id"], existed=True)
+    db.execute("INSERT INTO shops (school_id,name,kind,address,intro,created_by,status,created_at)"
+               " VALUES (?,?,?,?,?,?,'on',?)",
+               (cur["id"], name, kind, (d.get("address") or "")[:60],
+                (d.get("intro") or "")[:200], g.user["id"], c.now()))
+    db.commit()
+    return ok(id=db.execute("SELECT id FROM shops WHERE school_id=? AND name=?",
+                            (cur["id"], name)).fetchone()["id"], existed=False)
+
+
+@api_bp.get("/shop/<int:sid>")
+def shop_get(sid):
+    c = core()
+    db = c.get_db()
+    s = db.execute("SELECT * FROM shops WHERE id=? AND status='on'", (sid,)).fetchone()
+    if not s:
+        return err("店铺不存在", 404)
+    rows = db.execute("SELECT r.*, u.nickname FROM shop_reviews r JOIN users u ON u.id=r.user_id "
+                      "WHERE r.shop_id=? ORDER BY r.id DESC LIMIT 100", (sid,)).fetchall()
+    mine = None
+    if g.user:
+        mine = db.execute("SELECT * FROM shop_reviews WHERE shop_id=? AND user_id=?",
+                          (sid, g.user["id"])).fetchone()
+    return ok(shop={"id": s["id"], "name": s["name"], "kind": s["kind"] or "",
+                    "address": s["address"] or "", "intro": s["intro"] or ""},
+              stat=_shop_stat(db, sid),
+              mine=({"stars": mine["stars"], "comment": mine["comment"]} if mine else None),
+              reviews=[{"nickname": x["nickname"], "stars": x["stars"],
+                        "comment": x["comment"] or "", "time": (x["created_at"] or "")[:16]}
+                       for x in rows])
+
+
+@api_bp.post("/shop/<int:sid>/review")
+def shop_review_add(sid):
+    if not need_user():
+        return err("未登录", 401)
+    c = core()
+    db = c.get_db()
+    s = db.execute("SELECT * FROM shops WHERE id=? AND status='on'", (sid,)).fetchone()
+    if not s:
+        return err("店铺不存在", 404)
+    d = body()
+    try:
+        stars = max(1, min(5, int(d.get("stars") or 5)))
+    except (TypeError, ValueError):
+        stars = 5
+    comment = (d.get("comment") or "").strip()[:500]
+    if len(comment) < 2:
+        return err("说两句再提交吧（至少 2 个字）")
+    db.execute("INSERT INTO shop_reviews (shop_id,user_id,school_id,stars,comment,created_at)"
+               " VALUES (?,?,?,?,?,?) ON CONFLICT(shop_id,user_id) DO UPDATE SET"
+               " stars=excluded.stars, comment=excluded.comment, created_at=excluded.created_at",
+               (sid, g.user["id"], s["school_id"], stars, comment, c.now()))
+    db.commit()
+    return ok(stat=_shop_stat(db, sid))
 
 
 # ---------------- 多校园 & 五星评价（小程序同步接口） ----------------

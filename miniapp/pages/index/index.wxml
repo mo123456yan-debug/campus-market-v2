@@ -3,6 +3,15 @@
     <input class="search" placeholder="搜一搜：台灯 / 代取 / 兼职" value="{{q}}" bindinput="onSearch" confirm-type="search" />
   </view>
 
+  <view wx:if="{{logged}}" class="schoolbar" bindtap="goSchools">
+    <text class="schoolbar-ico">校</text>
+    <view class="schoolbar-main">
+      <text class="schoolbar-name">{{mySchool || '还没选择学校'}}</text>
+      <text class="muted">已加入 {{nSchools}} 个校园 · 点击切换 / 加入更多</text>
+    </view>
+    <text class="schoolbar-go">管理 ›</text>
+  </view>
+
   <scroll-view class="cats" scroll-x="true">
     <view class="cat {{cat==0?'on':''}}" data-id="0" bindtap="onCat">全部</view>
     <view wx:for="{{cats}}" wx:key="id" class="cat {{cat==item.id?'on':''}}" data-id="{{item.id}}" bindtap="onCat">{{item.name}}</view>
@@ -10,7 +19,7 @@
 
   <view wx:if="{{partners.length}}" class="third">
     <view class="third-head">
-      <text class="third-t">校内第三方服务</text>
+      <text class="third-t">拓展功能 · 校内第三方服务</text>
       <text class="muted">{{pTotal}} 家合作</text>
     </view>
     <scroll-view class="third-scroll" scroll-x="true">

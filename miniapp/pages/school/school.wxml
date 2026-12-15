@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view class="hero">
     <view class="hero-name">{{school.name}}</view>
     <view class="hero-stat">{{stat.members}} 位成员 · {{stat.partners}} 位合伙人 · {{stat.posts}} 条在线内容</view>

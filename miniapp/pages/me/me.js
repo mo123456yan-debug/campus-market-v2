@@ -3,6 +3,7 @@ const AUDIT = { pending: '待审核', online: '已上线', rejected: '已驳回'
 Page({
   data: { logged: false, user: null, stat: null, items: [], tab: 'mine' },
   onShow() {
+    if (this.getTabBar && this.getTabBar()) this.getTabBar().setSelected(5)
     const logged = !!getApp().globalData.token
     this.setData({ logged })
     if (logged) { this.load(); this.loadMine() }

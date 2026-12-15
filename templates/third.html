@@ -3,7 +3,7 @@
 {% block content %}
 <div class="wrap" style="padding-bottom:6px">
   <h1 class="h1">拓展功能</h1>
-  <p class="muted" style="margin:0">校内第三方服务入口，点击后跳转外部页面，平台不对其服务质量与资金安全负责。{% if total %}当前 {{ total }} 家在线{% endif %}</p>
+  <p class="muted" style="margin:0">校内第三方服务入口，点击后跳转外部页面，平台不对其服务质量与资金安全负责。{% if total %}当前 {{ total }} 家在线，顺序由管理员后台设定{% endif %}</p>
 </div>
 
 {% if mine and mine['status'] != 'online' %}
@@ -25,26 +25,32 @@
 </div>
 {% endif %}
 
-{% for group, items in groups.items() %}
-<div class="wrap" style="padding:8px 16px 0"><b style="font-size:13.5px;color:var(--ink2)">{{ group }}</b><span class="muted" style="margin-left:6px">{{ items|length }} 家</span></div>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:8px 16px 4px">
+{% if items %}
+<div class="third-list">
   {% for p in items %}
-  <a class="card" href="{{ url_for('third_go', pid=p['id']) }}" rel="noopener" style="padding:14px">
-    <div style="width:34px;height:34px;border-radius:11px;background:var(--warn-soft);color:#a86800;display:grid;place-items:center;font-weight:800;margin-bottom:8px">{{ p['name'][:1] }}</div>
-    <b style="font-size:14px">{{ p['name'] }}</b>
-    <p class="muted" style="margin:4px 0 0;line-height:1.5">{{ p['intro'] or '点击进入' }}</p>
-    {% if p['clicks'] %}<p class="muted" style="margin:6px 0 0;font-size:11px">已点击 {{ p['clicks'] }} 次</p>{% endif %}
+  <a class="card third-item" href="{{ url_for('third_go', pid=p['id']) }}" rel="noopener">
+    <div class="third-logo">{{ p['name'][:1] }}</div>
+    <div class="third-body">
+      <b>{{ p['name'] }}</b>
+      <p class="muted">{{ p['intro'] or '点击进入' }}</p>
+      {% if p['clicks'] %}<span class="muted xs">已点击 {{ p['clicks'] }} 次</span>{% endif %}
+    </div>
+    <span class="third-arrow">›</span>
   </a>
   {% endfor %}
 </div>
 {% else %}
 <div class="empty"><div class="em">接</div>还没有上线的第三方服务</div>
-{% endfor %}
+{% endif %}
 
 <div class="wrap" style="padding:12px 16px 24px">
   <a class="card" href="{{ url_for('partner_center') }}" style="padding:14px;display:block">
     <b style="font-size:13.5px">我要接入一个校内服务</b>
     <p class="muted" style="margin:5px 0 0">个人用户即可申请：填入口地址 → 联系管理员审核 → 通过后出现在这里和首页。注意：这只是展示入口，与「合伙人」（二级管理员）是两种身份。</p>
+  </a>
+  <a class="card" href="{{ url_for('shops') }}" style="padding:14px;display:block;margin-top:10px">
+    <b style="font-size:13.5px">校园周边 · 吃喝玩乐评价</b>
+    <p class="muted" style="margin:5px 0 0">给周边店铺打分写评价，看真实综合星级再去消费。</p>
   </a>
 </div>
 {% endblock %}

@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view wx:if="{{!logged}}" class="empty" bindtap="goLogin">登录后查看消息与订单\n点此登录</view>
 
   <block wx:if="{{logged}}">

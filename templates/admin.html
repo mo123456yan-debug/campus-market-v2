@@ -37,16 +37,18 @@
   </div>
   {% if d['open'] %}
   <div class="box"><table class="tb">
-    <tr><th>内容</th><th>分类</th><th>学校</th><th>发布人</th><th>权重</th><th>显示</th><th>状态</th><th>操作</th></tr>
-    {% for c in d['open'] %}
+    <tr><th style="width:46%">内容</th><th style="width:60px">权重</th><th style="width:150px">状态</th><th>操作</th></tr>
+    %(for_open)s
     <tr>
-      <td><a href="{{ url_for('content_detail', cid=c['id']) }}" style="font-weight:600">{{ c['title'][:22] }}</a></td>
-      <td>{{ c['cat_name'] }}</td>
-      <td class="muted">{{ c['school_name'] or '—' }}</td>
-      <td>{{ c['nickname'] }}</td>
-      <td class="muted">{{ c['weight'] if c['weight'] is not none else 100 }}</td>
-      <td>{{ '显示' if c['visible'] else '已隐藏' }}</td>
-      <td>{{ '在架' if c['status']=='open' else ('已下架' if c['status']=='closed' else c['status']) }}</td>
+      <td>
+        <a href="{{ url_for('content_detail', cid=c['id']) }}" style="font-weight:600;text-decoration:none">{{ c['title'][:26] }}</a>
+        <div class="muted" style="font-size:12px;margin-top:3px">{{ c['cat_name'] }} · {{ c['school_name'] or '—' }} · {{ c['nickname'] }}</div>
+      </td>
+      <td class="muted" style="white-space:nowrap">{{ c['weight'] if c['weight'] is not none else 100 }}</td>
+      <td style="white-space:nowrap">
+        <span style="display:inline-block;padding:1px 7px;border-radius:9px;font-size:11.5px;font-weight:600;margin-right:4px;{% if c['visible'] %}background:#e8f7ee;color:#128a4b{% else %}background:#fdecec;color:#c0392b{% endif %}">{{ '显示' if c['visible'] else '隐藏' }}</span>
+        <span style="display:inline-block;padding:1px 7px;border-radius:9px;font-size:11.5px;font-weight:600;{% if c['status']=='open' %}background:#e8f7ee;color:#128a4b{% else %}background:#eef0f4;color:#5b6273{% endif %}">{{ '在架' if c['status']=='open' else ('已下架' if c['status']=='closed' else c['status']) }}</span>
+      </td>
       <td style="white-space:nowrap">
         <form method="post" action="{{ url_for('admin_content_action', cid=c['id'], action='top') }}" style="display:inline">
           <button class="btn ghost sm" type="submit" title="置顶到首页最前">↑ 置顶</button></form>
@@ -250,17 +252,19 @@
 
   {% if d['partners_online'] %}
   <div class="box"><table class="tb">
-    <tr><th>#</th><th>名称</th><th>学校</th><th>地址</th><th>权重</th><th>显示</th><th>状态</th><th>点击</th><th>操作</th></tr>
-    {% for p in d['partners_online'] %}
+    <tr><th style="width:32%%">名称</th><th style="width:32%%">地址</th><th style="width:56px">权重</th><th style="width:150px">状态</th><th>操作</th></tr>
+    {%% for p in d['partners_online'] %%}
     <tr>
-      <td class="muted">{{ loop.index }}</td>
-      <td style="font-weight:600">{{ p['name'] }}</td>
-      <td class="muted">{{ p['school_name'] or '全站' }}</td>
-      <td class="muted" style="max-width:200px;word-break:break-all">{{ p['url'] }}</td>
+      <td>
+        <div style="font-weight:600">{{ loop.index }}. {{ p['name'] }}</div>
+        <div class="muted" style="font-size:12px;margin-top:3px">{{ p['school_name'] or '全站' }}{%% if p['subcat'] %%} · {{ p['subcat'] }}{%% endif %%} · 点击 {{ p['clicks'] }}</div>
+      </td>
+      <td class="muted" style="font-size:12px"><div style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ p['url'] }}">{{ p['url'] }}</div></td>
       <td class="muted">{{ p['weight'] }}</td>
-      <td>{{ '显示' if p['visible'] else '已隐藏' }}</td>
-      <td>{{ '在线' if p['status']=='online' else '已下架' }}</td>
-      <td class="muted">{{ p['clicks'] }}</td>
+      <td style="white-space:nowrap">
+        <span style="display:inline-block;padding:1px 7px;border-radius:9px;font-size:11.5px;font-weight:600;margin-right:4px;{%% if p['visible'] %%}background:#e8f7ee;color:#128a4b{%% else %%}background:#fdecec;color:#c0392b{%% endif %%}">{{ '显示' if p['visible'] else '隐藏' }}</span>
+        <span style="display:inline-block;padding:1px 7px;border-radius:9px;font-size:11.5px;font-weight:600;{%% if p['status']=='online' %%}background:#e8f7ee;color:#128a4b{%% else %%}background:#eef0f4;color:#5b6273{%% endif %%}">{{ '在线' if p['status']=='online' else '已下架' }}</span>
+      </td>
       <td style="white-space:nowrap">
         <form method="post" action="{{ url_for('admin_partner_move', pid=p['id']) }}" style="display:inline">
           <input type="hidden" name="dir" value="up"><button class="btn ghost sm" type="submit" title="上移">↑</button></form>

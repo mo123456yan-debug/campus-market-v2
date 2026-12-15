@@ -1,5 +1,8 @@
 const api = require('../../utils/api')
+const font = require('../../utils/font.js')
+const fontBehavior = require('../../utils/fontmode.js')
 Page({
+  behaviors: [fontBehavior],
   data: { nickname: '', realname: '', phone: '', old: '', neo: '', neo2: '' },
   onLoad() {
     const u = getApp().globalData.user || {}
@@ -9,6 +12,12 @@ Page({
     })).catch(() => {})
   },
   onF(e) { this.setData({ [e.currentTarget.dataset.f]: e.detail.value }) },
+  onFont(e) {
+    const k = e.currentTarget.dataset.k
+    font.set(k)
+    this.setData({ fsLevel: k })
+    api.toast('字号已切换')
+  },
   saveProfile() {
     api.post('/api/settings/profile', {
       nickname: this.data.nickname, realname: this.data.realname, phone: this.data.phone

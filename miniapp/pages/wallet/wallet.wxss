@@ -1,17 +1,17 @@
 .top { text-align: center; }
-.big { font-size: 60rpx; font-weight: 700; margin: 10rpx 0; }
+.big { font-size: calc(60rpx * var(--fs, 1)); font-weight: 700; margin: 10rpx 0; }
 .tabs { display: flex; margin-bottom: 20rpx; }
-.tab { flex: 1; text-align: center; padding: 16rpx 0; background: #f5f5f5; font-size: 27rpx; }
+.tab { flex: 1; text-align: center; padding: 16rpx 0; background: #f5f5f5; font-size: calc(27rpx * var(--fs, 1)); }
 .tab:first-child { border-radius: 10rpx 0 0 10rpx; }
 .tab:last-child { border-radius: 0 10rpx 10rpx 0; }
 .tab.on { background: #1a1a1a; color: #fff; }
-.big-in { font-size: 36rpx; margin-bottom: 20rpx; }
-.label { font-size: 26rpx; font-weight: 600; margin: 10rpx 0 12rpx; }
-.opt { display: flex; justify-content: space-between; padding: 20rpx; background: #f7f7f7; border-radius: 10rpx; margin-bottom: 12rpx; font-size: 26rpx; }
+.big-in { font-size: calc(36rpx * var(--fs, 1)); margin-bottom: 20rpx; }
+.label { font-size: calc(26rpx * var(--fs, 1)); font-weight: 600; margin: 10rpx 0 12rpx; }
+.opt { display: flex; justify-content: space-between; padding: 20rpx; background: #f7f7f7; border-radius: 10rpx; margin-bottom: 12rpx; font-size: calc(26rpx * var(--fs, 1)); }
 .opt.on { background: #1a1a1a; color: #fff; }
 .opt.on .muted { color: #ddd; }
 .tip { margin-top: 16rpx; }
 .mt { margin-top: 24rpx; }
-.lrow { display: flex; justify-content: space-between; padding: 16rpx 0; border-bottom: 1rpx solid #f5f5f5; font-size: 26rpx; }
+.lrow { display: flex; justify-content: space-between; padding: 16rpx 0; border-bottom: 1rpx solid #f5f5f5; font-size: calc(26rpx * var(--fs, 1)); }
 .in { color: #1e8e3e; }
 .out { color: #c0392b; }

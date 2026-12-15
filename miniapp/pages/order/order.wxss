@@ -1,8 +1,8 @@
-.label { font-size: 26rpx; color: #666; }
+.label { font-size: calc(26rpx * var(--fs, 1)); color: #666; }
 .mt { margin-top: 18rpx; }
 .mt2 { margin-top: 14rpx; }
 .center { text-align: center; }
-.payopt { display: flex; justify-content: space-between; padding: 22rpx; background: #f7f7f7; border-radius: 12rpx; margin-top: 14rpx; font-size: 27rpx; }
+.payopt { display: flex; justify-content: space-between; padding: 22rpx; background: #f7f7f7; border-radius: 12rpx; margin-top: 14rpx; font-size: calc(27rpx * var(--fs, 1)); }
 .payopt.on { background: #1a1a1a; color: #fff; }
 .payopt.on .muted { color: #ddd; }
-.link { color: #57606f; font-size: 26rpx; }
+.link { color: #57606f; font-size: calc(26rpx * var(--fs, 1)); }

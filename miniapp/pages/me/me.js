@@ -1,6 +1,8 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 const AUDIT = { pending: '待审核', online: '已上线', rejected: '已驳回' }
 Page({
+  behaviors: [fontBehavior],
   data: { logged: false, user: null, stat: null, items: [], tab: 'mine' },
   onShow() {
     if (this.getTabBar && this.getTabBar()) this.getTabBar().setSelected(5)

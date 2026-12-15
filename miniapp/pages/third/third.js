@@ -1,7 +1,10 @@
 const api = require('../../utils/api')
 Page({
   data: { items: [], total: 0 },
-  onShow() { this.load() },
+  onShow() {
+    this.load()
+    if (this.getTabBar && this.getTabBar()) this.getTabBar().setSelected(1)
+  },
   onPullDownRefresh() { this.load(() => wx.stopPullDownRefresh()) },
   load(done) {
     api.get('/api/partners').then(r => {
@@ -15,5 +18,9 @@ Page({
     if (!p || !p.url) return api.toast('该服务暂无外链')
     wx.setClipboardData({ data: p.url, success() { wx.showToast({ title: '链接已复制，浏览器打开', icon: 'none' }) } })
   },
-  apply() { wx.navigateTo({ url: '/pages/partner/partner' }) }
+  apply() { wx.navigateTo({ url: '/pages/partner/partner' }) },
+  shop() { wx.navigateTo({ url: '/pages/shops/shops' }) },
+  onShowTab() {
+    if (this.getTabBar && this.getTabBar()) this.getTabBar().setSelected(1)
+  }
 })

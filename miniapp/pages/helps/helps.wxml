@@ -16,6 +16,10 @@
     <view wx:for="{{took}}" wx:key="id" class="card" data-id="{{item.cid}}" bindtap="goContent">
       <view class="row between"><text class="title">{{item.title}}</text><text class="tag">{{item.st}}</text></view>
       <view class="muted mt">报酬 ¥{{item.reward}}</view>
+      <view wx:if="{{item.status=='done'}}" class="row mt">
+        <text wx:if="{{item.reviewed}}" class="muted">已评价</text>
+        <view wx:else class="btn small plain" data-id="{{item.id}}" catchtap="goReview">去评价（五星）</view>
+      </view>
     </view>
     <view wx:if="{{!took.length}}" class="empty">还没接过求助</view>
   </block>

@@ -1,13 +1,13 @@
-.h1 { font-size: 34rpx; font-weight: 700; margin-bottom: 8rpx; }
+.h1 { font-size: calc(34rpx * var(--fs, 1)); font-weight: 700; margin-bottom: 8rpx; }
 .mb { margin-bottom: 20rpx; }
 .mt { margin-top: 30rpx; }
 .mt2 { margin-top: 20rpx; }
-.label { font-size: 26rpx; font-weight: 600; color: #333; margin-bottom: 14rpx; }
+.label { font-size: calc(26rpx * var(--fs, 1)); font-weight: 600; color: #333; margin-bottom: 14rpx; }
 .srow { display: flex; align-items: center; background: #fff; border-radius: 16rpx; padding: 22rpx 24rpx; margin-bottom: 14rpx; }
 .srow.cur { background: #f4fbf7; border: 1rpx solid #bfe3d0; }
 .srow-main { flex: 1; }
-.srow-name { font-size: 28rpx; font-weight: 600; }
+.srow-name { font-size: calc(28rpx * var(--fs, 1)); font-weight: 600; }
 .srow-ops { display: flex; align-items: center; }
-.btn-mini { display: inline-block; font-size: 24rpx; padding: 10rpx 22rpx; border-radius: 30rpx; background: #1a1a1a; color: #fff; margin-left: 12rpx; }
+.btn-mini { display: inline-block; font-size: calc(24rpx * var(--fs, 1)); padding: 10rpx 22rpx; border-radius: 30rpx; background: #1a1a1a; color: #fff; margin-left: 12rpx; }
 .btn-mini.ghost { background: #fff; color: #1a1a1a; border: 1rpx solid #ddd; }
 .tag.on { background: #e8f7ef; color: #1f9d63; }

@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view class="tabs">
     <view class="tab {{tab=='mine'?'on':''}}" data-t="mine" bindtap="setTab">我发布的</view>
     <view class="tab {{tab=='took'?'on':''}}" data-t="took" bindtap="setTab">我接的</view>

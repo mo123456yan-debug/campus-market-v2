@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{% block title %}校园集市{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=8">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=9">
 </head>
 <body>
 <div class="app {% block appclass %}{% endblock %}">
@@ -32,13 +32,15 @@
 
   {% block tabbar %}
   <nav class="tabbar">
-    <a href="{{ url_for('home') }}" class="{{ 'on' if request.endpoint in ('home','content_detail','third') }}">
+    <a href="{{ url_for('home') }}" class="{{ 'on' if request.endpoint in ('home','content_detail','user_profile') }}">
       <b>首</b>首页</a>
+    <a href="{{ url_for('third') }}" class="{{ 'on' if request.endpoint in ('third',) }}">
+      <b>拓</b>拓展功能</a>
     <a href="{{ url_for('publish') }}" class="{{ 'on' if request.endpoint in ('publish','publish_form') }}">
       <b>发</b>发布</a>
     <a href="{{ url_for('msg_list') }}" class="{{ 'on' if request.endpoint in ('msg_list','chat') }}">
-      <b>信</b>消息{% if unread_total %}<span class="dot">{{ unread_total if unread_total < 100 else '99+' }}</span>{% endif %}</a>
-    <a href="{{ url_for('me') }}" class="{{ 'on' if request.endpoint in ('me','wallet','settings','my_orders','my_contents','my_helps','partner_center') }}">
+      <b>信</b>信息{% if unread_total %}<span class="dot">{{ unread_total if unread_total < 100 else '99+' }}</span>{% endif %}</a>
+    <a href="{{ url_for('me') }}" class="{{ 'on' if request.endpoint in ('me','wallet','settings','my_orders','my_contents','my_helps','partner_center','partner_console') }}">
       <b>我</b>我的</a>
   </nav>
   {% endblock %}

@@ -197,6 +197,30 @@
   <div style="padding:10px 16px" class="muted">删除采用「下架归档」：历史内容仍可打开，但不再出现在首页与发布入口。</div>
 
 {% elif tab == 'partners' %}
+  <div class="box" style="padding:12px 14px 4px">
+    <b style="font-size:13.5px">前台展示顺序（拓展功能页已取消分类，完全按这里的顺序）</b>
+  </div>
+  {% if d['partners_online'] %}
+  <div class="box"><table class="tb">
+    <tr><th>#</th><th>名称</th><th>地址</th><th>点击</th><th>排序</th></tr>
+    {% for p in d['partners_online'] %}
+    <tr>
+      <td class="muted">{{ loop.index }}</td>
+      <td style="font-weight:600">{{ p['name'] }}</td>
+      <td class="muted" style="max-width:240px;word-break:break-all">{{ p['url'] }}</td>
+      <td class="muted">{{ p['clicks'] }}</td>
+      <td style="white-space:nowrap">
+        <form method="post" action="{{ url_for('admin_partner_move', pid=p['id']) }}" style="display:inline">
+          <input type="hidden" name="dir" value="up"><button class="btn ghost sm" type="submit">↑</button></form>
+        <form method="post" action="{{ url_for('admin_partner_move', pid=p['id']) }}" style="display:inline">
+          <input type="hidden" name="dir" value="down"><button class="btn ghost sm" type="submit">↓</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty" style="padding:10px 16px">还没有在线服务</div>{% endif %}
+
+  <div class="box" style="padding:12px 14px 4px"><b style="font-size:13.5px">待审核接入申请</b></div>
   {% if d['partners'] %}
   <div class="box"><table class="tb">
     <tr><th>名称</th><th>地址</th><th>子类</th><th>申请人</th><th>操作</th></tr>

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}评价交易 · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap">
+  <h1 class="h1" style="margin:16px 0 4px">评价这次{{ '互助' if kind=='help' else '交易' }}</h1>
+  <p class="muted" style="margin:0 0 14px">
+    「{{ ctx['title']|excerpt(28) }}」 · 评价对象：<b>{{ other['nickname'] }}</b>
+  </p>
+
+  {% if done %}
+  <div class="card" style="padding:16px">
+    <b>你已评价过</b>
+    <p class="muted" style="margin:8px 0 0">
+      {{ done['stars'] }} 星{% if done['comment'] %} · {{ done['comment'] }}{% endif %}
+      <br>评价一旦提交不可修改，用于生成对方的综合信用分。
+    </p>
+    <a class="btn ghost block" href="{{ url_for('user_profile', uid=other['id']) }}" style="margin-top:12px">看 TA 的主页</a>
+  </div>
+  {% else %}
+  <form class="card" method="post" style="padding:16px">
+    <b style="font-size:14px">打几星？（五星制，直接影响对方信用分）</b>
+    <div class="stars" id="stars">
+      {% for i in range(1,6) %}
+      <label><input type="radio" name="stars" value="{{ i }}" {{ 'checked' if i==5 }}><span>{{ i }}</span></label>
+      {% endfor %}
+    </div>
+    <label class="f" style="margin-top:12px"><span>说点什么（选填，最多 200 字）</span>
+      <textarea name="comment" rows="3" maxlength="200" placeholder="如：东西和描述一致，交易很爽快"></textarea>
+    </label>
+    <button class="btn block" type="submit">提交评价</button>
+    <p class="muted" style="font-size:12.5px;margin:10px 0 0">
+      信用分 = 你在所有已加入校园里收到的评价平均分 × 20，跨校园综合计算。
+    </p>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

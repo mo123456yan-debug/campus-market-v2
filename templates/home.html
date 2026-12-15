@@ -21,6 +21,30 @@
   <a class="chip ext" href="{{ url_for('third') }}">第三方服务</a>
 </div>
 
+{% if partners %}
+<div class="wrap" style="padding:14px 16px 0">
+  <div style="display:flex;align-items:center;gap:8px">
+    <b style="font-size:13.5px;color:var(--ink2)">校内第三方服务</b>
+    <span class="muted" style="font-size:12px">{{ p_total }} 家合作</span>
+    <span style="flex:1"></span>
+    <a class="muted" style="font-size:12.5px" href="{{ url_for('third') }}">全部</a>
+  </div>
+  <div class="third-row">
+    {% for p in partners %}
+    <a class="card third-card" href="{{ url_for('third_go', pid=p['id']) }}" rel="noopener">
+      <div class="third-ico">{{ p['name'][:1] }}</div>
+      <b class="third-name">{{ p['name'] }}</b>
+      {% if p['intro'] %}<p class="muted third-intro">{{ p['intro']|excerpt(34) }}</p>{% endif %}
+      <div class="third-foot">
+        <span class="tag">{{ p['subcat'] or '服务' }}</span>
+        <span class="muted third-clicks">{{ p['clicks'] }} 次</span>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
 <div class="feed">
 {% for it in items %}
   <a class="pcard" href="{{ url_for('content_detail', cid=it['id']) }}">

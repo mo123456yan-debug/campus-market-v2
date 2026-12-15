@@ -193,7 +193,7 @@ def me():
 def cats():
     db = core().get_db()
     rows = db.execute("SELECT * FROM categories WHERE status='on' AND form<>'link' "
-                      "AND (ctype='fixed' OR visible=1) ORDER BY (ctype='fixed') DESC, weight ASC, id ASC").fetchall()
+                      "AND visible=1 ORDER BY weight ASC, id ASC").fetchall()
     return ok(items=[{"id": r["id"], "name": r["name"], "form": r["form"]} for r in rows])
 
 
@@ -201,7 +201,8 @@ def cats():
 def partners():
     db = core().get_db()
     rows = db.execute("SELECT id,name,subcat,intro,url,clicks FROM partners "
-                      "WHERE status='online' ORDER BY weight ASC, id ASC").fetchall()
+                      "WHERE status='online' AND IFNULL(visible,1)=1 "
+                      "ORDER BY weight ASC, id ASC").fetchall()
     items = [{"id": r["id"], "name": r["name"], "subcat": r["subcat"] or "其他服务",
               "intro": r["intro"] or "", "url": r["url"] or "", "clicks": r["clicks"]} for r in rows]
     groups = {}
@@ -222,7 +223,7 @@ def user_profile(uid):
     rep = c.reputation(uid)
     rows = db.execute("SELECT c.*, cat.name AS cat_name FROM contents c "
                       "JOIN categories cat ON cat.id=c.cat_id "
-                      "WHERE c.user_id=? AND c.audit='online' AND c.status='open' "
+                      "WHERE c.user_id=? AND c.audit='online' AND c.status='open' AND IFNULL(c.visible,1)=1 "
                       "ORDER BY c.id DESC LIMIT 60", (uid,)).fetchall()
     items = []
     for it in rows:
@@ -411,8 +412,8 @@ def school_view(sid):
         return err("校园不存在", 404)
     rows = db.execute("SELECT c.*, u.nickname, u.avatar, cat.name AS cat_name FROM contents c "
                       "JOIN users u ON u.id=c.user_id JOIN categories cat ON cat.id=c.cat_id "
-                      "WHERE c.school_id=? AND c.audit='online' AND c.status='open' "
-                      "ORDER BY c.id DESC LIMIT 40", (sid,)).fetchall()
+                      "WHERE c.school_id=? AND c.audit='online' AND c.status='open' AND IFNULL(c.visible,1)=1 "
+                      "ORDER BY IFNULL(c.weight,100) ASC, c.id DESC LIMIT 40", (sid,)).fetchall()
     items = []
     for it in rows:
         d = {"id": it["id"], "form": it["form"], "form_cn": c.FORMS.get(it["form"], ""),
@@ -519,7 +520,7 @@ def feed():
     q = request.args.get("q", "").strip()
     sql = ("SELECT c.*, u.id AS uid, u.nickname, u.college, u.avatar, cat.name AS cat_name FROM contents c "
            "JOIN users u ON u.id=c.user_id JOIN categories cat ON cat.id=c.cat_id "
-           "WHERE c.audit='online' AND c.status='open'")
+           "WHERE c.audit='online' AND c.status='open' AND IFNULL(c.visible,1)=1")
     params = []
     if cat:
         sql += " AND c.cat_id=?"
@@ -527,7 +528,8 @@ def feed():
     if q:
         sql += " AND (c.title LIKE ? OR c.body LIKE ?)"
         params += [f"%{q}%", f"%{q}%"]
-    sql += " ORDER BY COALESCE(NULLIF(c.bumped_at,''), c.created_at) DESC, c.id DESC LIMIT 40"
+    sql += (" ORDER BY IFNULL(c.weight,100) ASC,"
+            " COALESCE(NULLIF(c.bumped_at,''), c.created_at) DESC, c.id DESC LIMIT 40")
     items = []
     for it in db.execute(sql, params).fetchall():
         d = {"id": it["id"], "form": it["form"], "form_cn": c.FORMS.get(it["form"], ""),
@@ -1431,13 +1433,27 @@ def need_admin():
     return g.get("user") and g.user["role"] == "admin"
 
 
+def need_staff():
+    return g.get("user") and g.user["role"] in ("admin", "partner")
+
+
 @api_bp.get("/admin/overview")
 def admin_overview():
-    if not need_admin():
-        return err("需要管理员权限", 403)
+    if not need_staff():
+        return err("需要管理权限", 403)
     c = core()
     db = c.get_db()
     tab = request.args.get("tab", "audit")
+    is_admin = g.user["role"] == "admin"
+    if not is_admin and tab not in ("content", "partner_all"):
+        return err("合伙人只能看本校的内容与第三方接入", 403)
+    # 合伙人只看自己归属学校
+    cscope = "" if is_admin else " AND c.school_id=?"
+    cargs = () if is_admin else (g.user["school_id"] or 0,)
+    pscope = "" if is_admin else " AND IFNULL(p.school_id,0)=?"
+    pargs = () if is_admin else (g.user["school_id"] or 0,)
+    if not is_admin and not g.user["school_id"]:
+        return err("你的账号还没有归属学校，请联系管理员设置后再进入治理台", 403)
     out = {"tab": tab}
     if tab == "audit":
         out["contents"] = [{"id": x["id"], "title": x["title"], "body": x["body"],
@@ -1450,19 +1466,34 @@ def admin_overview():
     elif tab in ("pay", "audit", "users"):
         pass
     out["stats"] = {
-        "pending": db.execute("SELECT COUNT(*) c FROM contents WHERE audit='pending'").fetchone()["c"],
+        "pending": db.execute("SELECT COUNT(*) c FROM contents c WHERE c.audit='pending'" + cscope,
+                              cargs).fetchone()["c"],
         "users": db.execute("SELECT COUNT(*) c FROM users").fetchone()["c"],
-        "online": db.execute("SELECT COUNT(*) c FROM contents WHERE audit='online'").fetchone()["c"],
+        "online": db.execute("SELECT COUNT(*) c FROM contents c WHERE c.audit='online'"
+                             " AND c.status='open' AND IFNULL(c.visible,1)=1" + cscope,
+                             cargs).fetchone()["c"],
         "gmv": money(db.execute("SELECT IFNULL(SUM(amount),0) s FROM orders "
                                 "WHERE status IN ('paid','shipped','done')").fetchone()["s"]),
         "fee": money(db.execute("SELECT IFNULL(SUM(fee),0) s FROM orders WHERE status='done'").fetchone()["s"]),
     }
+    if tab == "content":
+        out["items"] = [{"id": x["id"], "title": x["title"], "cat": x["cat_name"],
+                         "nickname": x["nickname"], "school": x["school_name"] or "",
+                         "weight": x["weight"] if x["weight"] is not None else 100,
+                         "visible": x["visible"], "status": x["status"]}
+                        for x in db.execute(
+                            "SELECT c.*, u.nickname, cat.name AS cat_name, s.name AS school_name "
+                            "FROM contents c JOIN users u ON u.id=c.user_id "
+                            "JOIN categories cat ON cat.id=c.cat_id "
+                            "LEFT JOIN schools s ON s.id=c.school_id "
+                            "WHERE c.audit='online' AND IFNULL(c.status,'open')<>'deleted'" + cscope +
+                            " ORDER BY IFNULL(c.weight,100) ASC, c.id DESC LIMIT 100", cargs).fetchall()]
     if tab == "cats":
         out["cats"] = [{"id": x["id"], "name": x["name"], "ctype": x["ctype"], "form": x["form"],
                         "weight": x["weight"], "visible": x["visible"], "status": x["status"],
                         "cnt": x["cnt"]}
                        for x in db.execute("SELECT c.*, (SELECT COUNT(*) FROM contents x WHERE x.cat_id=c.id) AS cnt "
-                                           "FROM categories c ORDER BY (c.ctype='fixed') DESC, c.weight ASC, c.id").fetchall()]
+                                           "FROM categories c ORDER BY c.weight ASC, c.id").fetchall()]
     if tab == "users":
         out["users"] = [{"id": x["id"], "username": x["username"], "nickname": x["nickname"],
                          "role": x["role"], "status": x["status"], "college": x["college"] or ""}
@@ -1472,6 +1503,17 @@ def admin_overview():
                              "channel": x["channel"], "time": x["created_at"][:16]}
                             for x in db.execute("SELECT w.*, u.nickname FROM withdrawals w JOIN users u ON u.id=w.user_id "
                                                 "WHERE w.status='pending' ORDER BY w.id DESC").fetchall()]
+    if tab == "partner_all":
+        out["partners"] = [{"id": x["id"], "name": x["name"], "url": x["url"], "subcat": x["subcat"] or "",
+                            "intro": x["intro"] or "", "nickname": x["nickname"],
+                            "school": x["school_name"] or "全站", "school_id": x["school_id"] or 0,
+                            "weight": x["weight"], "visible": x["visible"], "status": x["status"],
+                            "clicks": x["clicks"]}
+                           for x in db.execute("SELECT p.*, u.nickname, s.name AS school_name "
+                                               "FROM partners p JOIN users u ON u.id=p.user_id "
+                                               "LEFT JOIN schools s ON s.id=p.school_id "
+                                               "WHERE p.status<>'pending' AND p.status<>'rejected'" + pscope +
+                                               " ORDER BY p.weight ASC, p.id ASC", pargs).fetchall()]
     if tab == "partner":
         out["partners"] = [{"id": x["id"], "name": x["name"], "url": x["url"],
                             "nickname": x["nickname"], "intro": x["intro"] or ""}
@@ -1529,6 +1571,124 @@ def admin_audit(kind, oid):
     return ok()
 
 
+@api_bp.post("/admin/content/<int:cid>/<action>")
+def admin_content_action(cid, action):
+    """内容管理：隐藏/显示、下架/上架、置顶/取消置顶（管理员全站，合伙人本校）"""
+    if not (g.get("user") and g.user["role"] in ("admin", "partner")):
+        return err("需要管理权限", 403)
+    c = core()
+    db = c.get_db()
+    row = db.execute("SELECT * FROM contents WHERE id=?", (cid,)).fetchone()
+    if not row:
+        return err("内容不存在", 404)
+    if g.user["role"] == "partner" and int(row["school_id"] or 0) != int(g.user["school_id"] or 0):
+        return err("只能管理本校内容", 403)
+    if action == "hide":
+        db.execute("UPDATE contents SET visible=0 WHERE id=?", (cid,))
+    elif action == "show":
+        db.execute("UPDATE contents SET visible=1 WHERE id=?", (cid,))
+    elif action == "off":
+        db.execute("UPDATE contents SET status='closed' WHERE id=?", (cid,))
+    elif action == "on":
+        db.execute("UPDATE contents SET status='open' WHERE id=?", (cid,))
+    elif action == "top":
+        mn = db.execute("SELECT IFNULL(MIN(weight),100) m FROM contents").fetchone()["m"]
+        db.execute("UPDATE contents SET weight=? WHERE id=?", (int(mn) - 10, cid))
+    elif action == "untop":
+        db.execute("UPDATE contents SET weight=100 WHERE id=?", (cid,))
+    else:
+        return err("未知操作")
+    db.commit()
+    return ok()
+
+
+@api_bp.post("/admin/partner/<int:pid>/<action>")
+def admin_partner_action(pid, action):
+    """第三方接入：隐藏/显示、上架/下架、上移/下移 + 编辑（save）"""
+    if not (g.get("user") and g.user["role"] in ("admin", "partner")):
+        return err("需要管理权限", 403)
+    c = core()
+    db = c.get_db()
+    p = db.execute("SELECT * FROM partners WHERE id=?", (pid,)).fetchone()
+    if not p:
+        return err("接入不存在", 404)
+    if g.user["role"] == "partner" and int(p["school_id"] or 0) != int(g.user["school_id"] or 0):
+        return err("只能管理本校的第三方接入", 403)
+    if action == "save":
+        d = body()
+        name = str(d.get("name") or p["name"]).strip()[:40]
+        subcat = str(d.get("subcat") or "").strip()[:20]
+        intro = str(d.get("intro") or "").strip()[:200]
+        url = str(d.get("url") or "").strip()[:300]
+        try:
+            weight = int(d.get("weight") if d.get("weight") is not None else p["weight"])
+        except (TypeError, ValueError):
+            weight = 100
+        visible = 1 if d.get("visible", p["visible"]) in (1, True, "1", "true") else 0
+        status = p["status"]
+        if p["status"] in ("online", "off"):
+            status = "online" if d.get("status", p["status"]) in ("online", "on", 1, "1", True) else "off"
+        school_id = p["school_id"]
+        if g.user["role"] == "admin" and d.get("school_id") not in (None, ""):
+            try:
+                school_id = int(d.get("school_id"))
+            except (TypeError, ValueError):
+                school_id = p["school_id"]
+        db.execute("UPDATE partners SET name=?, subcat=?, intro=?, url=?, weight=?, visible=?,"
+                   " status=?, school_id=? WHERE id=?",
+                   (name, subcat, intro, url, weight, visible, status, school_id, pid))
+        db.commit()
+        return ok()
+    if action in ("up", "down"):
+        scope = "" if g.user["role"] == "admin" else " AND IFNULL(school_id,0)=?"
+        args = () if g.user["role"] == "admin" else (g.user["school_id"] or 0,)
+        ids = [r["id"] for r in db.execute(
+            "SELECT id FROM partners WHERE status<>'pending' AND status<>'rejected'" + scope +
+            " ORDER BY weight ASC, id ASC", args).fetchall()]
+        if pid not in ids:
+            return err("该接入还没上架")
+        i = ids.index(pid)
+        j = i - 1 if action == "up" else i + 1
+        if j < 0 or j >= len(ids):
+            return err("已经到头了")
+        ids[i], ids[j] = ids[j], ids[i]
+        for n, pid_ in enumerate(ids, start=1):
+            db.execute("UPDATE partners SET weight=? WHERE id=?", (n * 10, pid_))
+    elif action == "hide":
+        db.execute("UPDATE partners SET visible=0 WHERE id=?", (pid,))
+    elif action == "show":
+        db.execute("UPDATE partners SET visible=1 WHERE id=?", (pid,))
+    elif action == "on":
+        db.execute("UPDATE partners SET status='online' WHERE id=?", (pid,))
+    elif action == "off":
+        db.execute("UPDATE partners SET status='off' WHERE id=?", (pid,))
+    else:
+        return err("未知操作")
+    db.commit()
+    return ok()
+
+
+@api_bp.post("/admin/partners/batch")
+def admin_partners_batch():
+    """一键：管理员作用于全部学校，合伙人只作用于自己归属学校"""
+    if not (g.get("user") and g.user["role"] in ("admin", "partner")):
+        return err("需要管理权限", 403)
+    c = core()
+    db = c.get_db()
+    action = (body().get("action") or "")
+    scope = "" if g.user["role"] == "admin" else " AND IFNULL(school_id,0)=?"
+    args = [] if g.user["role"] == "admin" else [g.user["school_id"] or 0]
+    sql = {"on_all": "UPDATE partners SET status='online' WHERE status<>'pending' AND status<>'rejected'",
+           "off_all": "UPDATE partners SET status='off' WHERE status<>'pending' AND status<>'rejected'",
+           "show_all": "UPDATE partners SET visible=1 WHERE 1=1",
+           "hide_all": "UPDATE partners SET visible=0 WHERE 1=1"}.get(action)
+    if not sql:
+        return err("未知操作")
+    db.execute(sql + scope, tuple(args))
+    db.commit()
+    return ok(count=len(args))
+
+
 @api_bp.post("/admin/pay")
 def admin_pay_save():
     if not need_admin():
@@ -1572,7 +1732,7 @@ def admin_cat_save():
         weight = 100
     visible = 1 if d.get("visible") in (1, "1", True) else 0
     if cid:
-        db.execute("UPDATE categories SET name=?, form=?, weight=?, visible=? WHERE id=? AND ctype='ops'",
+        db.execute("UPDATE categories SET name=?, form=?, weight=?, visible=? WHERE id=?",
                    (name, form, weight, visible, int(cid)))
     elif name:
         db.execute("INSERT INTO categories (name,ctype,form,weight,visible,status,created_at)"
@@ -1583,15 +1743,30 @@ def admin_cat_save():
 
 @api_bp.post("/admin/cat/<int:cid>/<action>")
 def admin_cat_action(cid, action):
+    """分类：不再有固定项，全部可隐藏/显示、上架/下架、上移/下移"""
     if not need_admin():
         return err("需要管理员权限", 403)
     db = core().get_db()
-    if action == "archive":
-        db.execute("UPDATE categories SET status='archived', visible=0 WHERE id=? AND ctype='ops'", (cid,))
+    if not db.execute("SELECT 1 FROM categories WHERE id=?", (cid,)).fetchone():
+        return err("分类不存在", 404)
+    if action in ("up", "down"):
+        ids = [r["id"] for r in db.execute(
+            "SELECT id FROM categories ORDER BY weight ASC, id ASC").fetchall()]
+        i = ids.index(cid)
+        j = i - 1 if action == "up" else i + 1
+        if j < 0 or j >= len(ids):
+            return err("已经到头了")
+        ids[i], ids[j] = ids[j], ids[i]
+        for n, cid_ in enumerate(ids, start=1):
+            db.execute("UPDATE categories SET weight=? WHERE id=?", (n * 10, cid_))
+    elif action == "archive":
+        db.execute("UPDATE categories SET status='archived' WHERE id=?", (cid,))
     elif action == "restore":
         db.execute("UPDATE categories SET status='on' WHERE id=?", (cid,))
     elif action == "toggle":
         db.execute("UPDATE categories SET visible = 1 - visible WHERE id=?", (cid,))
+    else:
+        return err("未知操作")
     db.commit()
     return ok()
 

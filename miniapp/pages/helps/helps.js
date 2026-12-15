@@ -4,6 +4,7 @@ const ST = { working: '履约中', submitted: '待确认', done: '已结算', cl
 Page({
   behaviors: [fontBehavior],
   data: { mine: [], took: [], tab: 'mine' },
+  onLoad(q) { if (q && q.tab) this.setData({ tab: q.tab }) },
   onShow() { this.load() },
   load() {
     api.get('/api/my/helps').then(r => this.setData({

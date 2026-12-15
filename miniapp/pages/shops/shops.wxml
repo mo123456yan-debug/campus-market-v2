@@ -1,0 +1,26 @@
+<view class="wrap">
+  <view class="h1">校园周边</view>
+  <view class="muted mb">{{school ? school + '周边' : '当前未选择学校'}}的吃喝玩乐 · 综合星级来自同学们的评价（五星制）</view>
+
+  <view class="btn mb" bindtap="add">＋ 添加一家店铺 / 发表评价</view>
+
+  <view wx:for="{{items}}" wx:key="id" class="srow" data-id="{{item.id}}" bindtap="open">
+    <view class="slogo">{{item.name[0]}}</view>
+    <view class="sinfo">
+      <view class="sname">{{item.name}}</view>
+      <view class="muted xs">{{item.kind}}{{item.address ? ' · ' + item.address : ''}} · {{item.n ? item.n + ' 条评价' : '暂无评价'}}</view>
+    </view>
+    <view class="sscore">
+      <block wx:if="{{item.n}}">
+        <view class="savg">{{item.avg}}</view>
+        <view class="sstars">{{item.n}} 人</view>
+      </block>
+      <block wx:else>
+        <view class="savg none">—</view>
+        <view class="sstars">待评价</view>
+      </block>
+    </view>
+  </view>
+
+  <view wx:if="{{!items.length}}" class="empty">这一带还没有店铺，来添加第一家</view>
+</view>

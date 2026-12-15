@@ -1,4 +1,5 @@
 const api = require('../../utils/api')
+const sub = require('../../utils/subscribe')
 const ORDER_ST = { unpaid: '待付款', paid: '待交付', shipped: '待收货', done: '已完成', closed: '已关闭', refunding: '退款中', refunded: '已退款' }
 const HELP_ST = { working: '履约中', submitted: '待确认', done: '已结算' }
 Page({
@@ -25,7 +26,10 @@ Page({
     if (!id) return api.toast('该单暂无会话，去详情页发起私信')
     wx.navigateTo({ url: '/pages/chat/chat?id=' + id })
   },
-  goOrder(e) { wx.navigateTo({ url: '/pages/order/order?id=' + e.currentTarget.dataset.id }) },
+  goOrder(e) {
+    sub.ask('order')
+    wx.navigateTo({ url: '/pages/order/order?id=' + e.currentTarget.dataset.id })
+  },
   goContent(e) { wx.navigateTo({ url: '/pages/detail/detail?id=' + e.currentTarget.dataset.id }) },
   acceptOffer(e) {
     api.post('/api/offer/' + e.currentTarget.dataset.id + '/accept').then(() => { api.toast('已同意，等待对方付款'); this.load() })
@@ -36,6 +40,7 @@ Page({
       .catch(err => api.toast(err.msg))
   },
   confirmOrder(e) {
+    sub.ask('order')
     api.post('/api/order/' + e.currentTarget.dataset.id + '/action', { action: 'confirm' })
       .then(() => { api.toast('已确认履约完毕'); this.load() }).catch(err => api.toast(err.msg))
   },

@@ -1,0 +1,28 @@
+<view class="wrap">
+  <view class="h1">我的校园</view>
+  <view class="muted mb">一个账号可加入多个校园；当前校园决定你发布内容归属与看到的治理范围</view>
+
+  <view class="label">已加入 {{mine.length}}</view>
+  <view wx:for="{{mine}}" wx:key="id" class="srow {{item.is_current?'cur':''}}">
+    <view class="srow-main">
+      <view class="srow-name">{{item.name}} <text wx:if="{{item.is_current}}" class="tag on">当前</text></view>
+    </view>
+    <view class="srow-ops">
+      <text class="btn-mini ghost" data-id="{{item.id}}" bindtap="open">进校园</text>
+      <text wx:if="{{!item.is_current}}" class="btn-mini" data-id="{{item.id}}" bindtap="use">设为当前</text>
+    </view>
+  </view>
+  <view wx:if="{{!mine.length}}" class="empty">还没加入任何校园，下面加入一个</view>
+
+  <view class="label mt">加入更多学校</view>
+  <view wx:for="{{joinable}}" wx:key="id" class="srow">
+    <view class="srow-main">
+      <view class="srow-name">{{item.name}}</view>
+      <view class="muted">{{item.partners}} 位合伙人 · {{item.members}} 位成员</view>
+    </view>
+    <view class="srow-ops"><text class="btn-mini" data-id="{{item.id}}" bindtap="join">加入</text></view>
+  </view>
+  <view wx:if="{{!joinable.length}}" class="empty">暂时没有其他可加入的校园（新校园需先有合伙人入驻）</view>
+
+  <view class="muted center mt2">只有「已有在岗合伙人」的校园才开放加入</view>
+</view>

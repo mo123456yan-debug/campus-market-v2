@@ -1,7 +1,7 @@
 App({
   globalData: {
     // 部署到这里：后端与 Web 版同一个服务
-    baseUrl: 'https://t-dd2nafn4.go.altare.global',
+    baseUrl: 'https://campus-market-v2.go.altare.global',
     token: '',
     user: null
   },

@@ -33,9 +33,21 @@
         <label class="f"><span>密码</span><input type="password" name="password" required minlength="6"></label>
         <label class="f"><span>确认密码</span><input type="password" name="password2" required minlength="6"></label>
       </div>
-      <label class="f"><span>学校</span><input type="text" name="school" placeholder="甘肃中医药大学"></label>
+      <label class="f"><span>学校（必选，只能选已入驻的校园）</span>
+        <select name="school_id" required>
+          <option value="">请选择你所在学校</option>
+          {% for s in schools %}
+          <option value="{{ s['id'] }}">{{ s['name'] }}（{{ s['partners'] }} 位合伙人）</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% if not schools %}
+      <p class="muted" style="font-size:12.5px;color:#d33;margin:-4px 0 8px">
+        当前还没有可注册的校园（每个校园需要至少 1 位合伙人），请联系管理员开通。
+      </p>
+      {% endif %}
       <label class="f"><span>学院</span><input type="text" name="college" placeholder="公共卫生学院"></label>
-      <button class="btn block" type="submit">注册</button>
+      <button class="btn block" type="submit" {% if not schools %}disabled{% endif %}>注册</button>
     {% endif %}
   </form>
 

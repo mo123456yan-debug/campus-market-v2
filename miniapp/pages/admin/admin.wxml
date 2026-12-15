@@ -1,5 +1,6 @@
+<view class="fs-{{fsLevel}}">
 <scroll-view class="tabs" scroll-x="true">
-  <view class="tab {{tab=='audit'?'on':''}} fs-{{fsLevel}}" data-t="audit" bindtap="setTab">内容审核</view>
+  <view class="tab {{tab=='audit'?'on':''}}" data-t="audit" bindtap="setTab">内容审核</view>
   <view class="tab {{tab=='cats'?'on':''}}" data-t="cats" bindtap="setTab">分类</view>
   <view class="tab {{tab=='users'?'on':''}}" data-t="users" bindtap="setTab">用户</view>
   <view class="tab {{tab=='withdraw'?'on':''}}" data-t="withdraw" bindtap="setTab">提现</view>
@@ -137,4 +138,5 @@
       <view class="btn mt" bindtap="sendNotice">发布并推送全体用户</view>
     </view>
   </block>
+</view>
 </view>

@@ -2,17 +2,31 @@
 {% block title %}第三方接入 · 校园集市{% endblock %}
 {% block content %}
 <div class="wrap">
-  <h1 class="h1">第三方接入</h1>
-  <p class="muted" style="margin:0 0 14px">
-    合伙人可提交校内服务入口（打印店、洗衣、跑腿等），审核通过后展示在首页「第三方服务」中。
+  <h1 class="h1" style="margin:16px 0 4px">第三方接入申请</h1>
+  <p class="muted" style="margin:0 0 6px;line-height:1.8">
+    任何个人用户都可以申请，把自己的校内服务（打印、洗衣、跑腿、租房…）以入口形式挂到首页「拓展功能」。
+    <b>第三方接入 ≠ 合伙人</b>：它只获得一个展示入口，没有任何管理权限。
   </p>
+  <p class="muted" style="margin:0 0 14px;font-size:12.5px">
+    合伙人 = 二级管理员（共享管理后台、只能管本校），由管理员在后台单独任命，不通过这里申请。
+  </p>
+
+  {% if just_done %}
+  <div class="card" style="padding:16px;border-left:4px solid var(--mint);margin-bottom:14px">
+    <b>申请已提交，等待审核</b>
+    <p style="margin:8px 0 0;line-height:1.9;font-size:13.5px">
+      请联系管理员进行审核，管理员联系方式：<b>{{ contact }}</b><br>
+      审核通过后，你的入口会自动出现在首页「拓展功能」里。
+    </p>
+  </div>
+  {% endif %}
 
   <form class="card" method="post" style="padding:16px">
     <b style="font-size:14.5px">提交一个服务入口</b>
     <label class="f" style="margin-top:12px"><span>展示名称</span>
       <input type="text" name="name" required placeholder="如：三教自助打印">
     </label>
-    <label class="f"><span>地址（必须 https）</span>
+    <label class="f"><span>接口 / 入口地址（必须 https）</span>
       <input type="text" name="url" required placeholder="https://…">
     </label>
     <label class="f"><span>子分类</span>
@@ -21,7 +35,7 @@
     <label class="f"><span>一句话介绍</span>
       <input type="text" name="intro" placeholder="A4 黑白 0.1 元/页，扫码即取">
     </label>
-    <button class="btn block" type="submit">提交审核</button>
+    <button class="btn block" type="submit">提交，联系管理员审核</button>
   </form>
 
   <div class="wrap" style="padding:16px 0 4px"><b style="font-size:14px">我的条目</b></div>
@@ -38,10 +52,8 @@
   <div class="empty" style="padding:26px"><div class="em">接</div>还没有提交过条目</div>
   {% endfor %}
 
-  {% if not is_partner %}
-  <p class="muted" style="margin:16px 0 0;line-height:1.8">
-    提交后由管理员审核，通过即自动获得合伙人身份。合伙人身份在「我的」页可见。
+  <p class="muted" style="margin:16px 0 0;line-height:1.8;font-size:12.5px">
+    审核人：管理员。有疑问可直接在「信息」里给管理员发私信，或按上面的联系方式联系。
   </p>
-  {% endif %}
 </div>
 {% endblock %}

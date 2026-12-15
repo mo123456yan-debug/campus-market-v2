@@ -1,4 +1,5 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 const ST = { pending: '待审核', online: '已上线', rejected: '已驳回', active: '正常', banned: '已封禁' }
 
 const PAY_FLAGS = [
@@ -26,6 +27,7 @@ const PAY_FIELDS = [
 ]
 
 Page({
+  behaviors: [fontBehavior],
   data: {
     tab: 'audit', stats: {}, contents: [], cats: [], users: [], withdraws: [],
     partners: [], disputes: [], pay: {}, flags: PAY_FLAGS, fields: PAY_FIELDS,

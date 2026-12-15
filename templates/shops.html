@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}校园周边 · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap" style="padding-bottom:4px">
+  <h1 class="h1">校园周边</h1>
+  <p class="muted" style="margin:0">
+    {% if cur %}{{ cur['name'] }}周边{% else %}当前未选择学校{% endif %}的吃喝玩乐 · 综合星级来自同学们的评价（五星制）
+  </p>
+</div>
+
+<div class="wrap" style="padding:10px 16px 0">
+  <a class="btn block" href="{{ url_for('shop_new') }}">＋ 添加一家店铺 / 发表评价</a>
+</div>
+
+{% if items %}
+<div class="shop-list">
+  {% for s in items %}
+  <a class="card shop-row" href="{{ url_for('shop_detail', sid=s['id']) }}">
+    <div class="shop-logo">{{ s['name'][:1] }}</div>
+    <div class="shop-info">
+      <div class="shop-name">{{ s['name'] }}</div>
+      <div class="muted xs">
+        {{ s['kind'] }}{% if s['address'] %} · {{ s['address'] }}{% endif %}
+        {% if s['n'] %} · {{ s['n'] }} 条评价{% else %} · 暂无评价{% endif %}
+      </div>
+    </div>
+    <div class="shop-score">
+      {% if s['n'] %}
+        <b>{{ '%.1f'|format(s['avg_stars']) }}</b>
+        <span class="stars-mini">{% for i in range(1,6) %}<i class="{{ 'on' if s['avg_stars'] >= i - 0.25 }}">★</i>{% endfor %}</span>
+      {% else %}
+        <b class="none">—</b><span class="muted xs">待评价</span>
+      {% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty"><div class="em">店</div>这一带还没有店铺，来添加第一家</div>
+{% endif %}
+{% endblock %}

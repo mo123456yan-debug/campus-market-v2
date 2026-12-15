@@ -4,13 +4,18 @@
 
 <div class="profile">
   <div class="row">
-    <div class="ava">{{ g.user['nickname'][:1] }}</div>
+    <a href="{{ url_for('user_profile', uid=g.user['id']) }}" class="ava" style="overflow:hidden;display:flex;align-items:center;justify-content:center">
+      {% if g.user['avatar'] %}<img src="{{ g.user['avatar']|avatar_url }}" style="width:100%;height:100%;object-fit:cover" alt="">
+      {% else %}{{ g.user['nickname'][:1] }}{% endif %}
+    </a>
     <div style="flex:1">
       <h2>{{ g.user['nickname'] }}
         {% if g.user['role'] == 'admin' %}<span class="tag" style="background:rgba(255,255,255,.22);color:#fff">管理员</span>
         {% elif g.user['role'] == 'partner' %}<span class="tag" style="background:rgba(255,255,255,.22);color:#fff">合伙人</span>{% endif %}
+        {% if muted %}<span class="tag" style="background:rgba(255,255,255,.22);color:#fff">禁言中</span>{% endif %}
       </h2>
-      <p>{{ g.user['school'] or '未填写学校' }}{% if g.user['college'] %} · {{ g.user['college'] }}{% endif %}</p>
+      <p>{{ g.user['signature'] or '还没写个人签名' }}</p>
+      <p style="opacity:.75">{{ g.user['school'] or '未填写学校' }}{% if g.user['college'] %} · {{ g.user['college'] }}{% endif %}</p>
     </div>
   </div>
 </div>
@@ -33,6 +38,9 @@
   <a href="{{ url_for('my_orders', role='sell') }}"><i>卖</i>我卖出的<span class="arrow">{{ stat['sell'] }} ›</span></a>
   <a href="{{ url_for('my_helps') }}"><i>助</i>我的求助与帮助<span class="arrow">{{ stat['help'] }} ›</span></a>
   <a href="{{ url_for('partner_center') }}"><i>接</i>第三方接入{% if g.user['role'] in ('partner','admin') %}<span class="arrow">合伙人 ›</span>{% else %}<span class="arrow">申请 ›</span>{% endif %}</a>
+  {% if g.user['role'] in ('partner','admin') %}
+  <a href="{{ url_for('partner_console') }}"><i>审</i>校园治理台<span class="arrow">{{ g.user['school'] or '本校' }} ›</span></a>
+  {% endif %}
   <a href="{{ url_for('settings') }}"><i>设</i>设置<span class="arrow">›</span></a>
   {% if g.user['role'] == 'admin' %}
   <a href="{{ url_for('admin') }}"><i>管</i>管理后台<span class="arrow">›</span></a>

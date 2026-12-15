@@ -1,0 +1,10 @@
+.h1 { font-size: 34rpx; font-weight: 700; margin-bottom: 8rpx; }
+.mb { margin-bottom: 18rpx; line-height: 1.6; }
+.mt { margin-top: 24rpx; }
+.mt8 { margin-top: 10rpx; line-height: 1.6; }
+.grid { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.pcard { width: 48.5%; background: #fff; border-radius: 16rpx; padding: 22rpx; box-sizing: border-box; margin-bottom: 16rpx; }
+.pico { width: 60rpx; height: 60rpx; line-height: 60rpx; text-align: center; border-radius: 18rpx; background: #fff5e6; color: #a86800; font-weight: 700; font-size: 28rpx; }
+.pname { font-size: 27rpx; font-weight: 600; margin-top: 12rpx; }
+.pintro { font-size: 22rpx; color: #888; line-height: 1.45; margin-top: 6rpx; height: 64rpx; overflow: hidden; }
+.ptag { display: inline-block; margin-top: 10rpx; font-size: 20rpx; color: #55607a; background: #f1f4fa; border-radius: 8rpx; padding: 4rpx 12rpx; }

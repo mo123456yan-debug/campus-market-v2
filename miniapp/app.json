@@ -13,6 +13,10 @@
     "pages/orders/orders",
     "pages/helps/helps",
     "pages/settings/settings",
+    "pages/schools/schools",
+    "pages/school/school",
+    "pages/review/review",
+    "pages/third/third",
     "pages/partner/partner"
   ],
   "window": {
@@ -33,12 +37,16 @@
         "text": "首页"
       },
       {
+        "pagePath": "pages/third/third",
+        "text": "拓展功能"
+      },
+      {
         "pagePath": "pages/publish/publish",
         "text": "发布"
       },
       {
         "pagePath": "pages/msg/msg",
-        "text": "消息"
+        "text": "信息"
       },
       {
         "pagePath": "pages/me/me",

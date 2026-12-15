@@ -13,6 +13,7 @@ Page({
     this.load()
   },
   onShow() {
+    if (this.getTabBar && this.getTabBar()) this.getTabBar().setSelected(0)
     this.setData({ logged: !!getApp().globalData.token })
     this.loadMine()
   },

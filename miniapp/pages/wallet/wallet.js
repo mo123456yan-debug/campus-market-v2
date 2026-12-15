@@ -1,6 +1,8 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 const CH = { recharge: '充值', freeze: '提现冻结', unfreeze: '解冻退回', out: '提现到账', in: '入账' }
 Page({
+  behaviors: [fontBehavior],
   data: { available: 0, frozen: 0, logs: [], withdrawals: [], realname: '', channels: [], mode: 'recharge', amount: '', channel: 'sandbox' },
   onShow() { this.load() },
   load() {

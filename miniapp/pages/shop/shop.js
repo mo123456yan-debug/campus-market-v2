@@ -1,5 +1,7 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 Page({
+  behaviors: [fontBehavior],
   data: {
     isNew: false, id: 0, shop: null, stat: null, reviews: [], mine: null,
     kinds: ['美食', '饮品', '娱乐', '其他'], kindIndex: 0,

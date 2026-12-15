@@ -10,5 +10,6 @@ Page({
     })).catch(e => api.toast(e.msg))
   },
   setTab(e) { this.setData({ tab: e.currentTarget.dataset.t }) },
-  goContent(e) { wx.navigateTo({ url: '/pages/detail/detail?id=' + e.currentTarget.dataset.id }) }
+  goContent(e) { wx.navigateTo({ url: '/pages/detail/detail?id=' + e.currentTarget.dataset.id }) },
+  goReview(e) { wx.navigateTo({ url: '/pages/review/review?kind=help&id=' + e.currentTarget.dataset.id }) }
 })

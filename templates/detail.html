@@ -14,6 +14,19 @@
 </div>
 
 <div class="sheet">
+  <a class="author" href="{{ url_for('user_profile', uid=c['user_id']) }}">
+    {% if author and author['avatar'] %}
+      <img class="ava" src="{{ author['avatar']|avatar_url }}" alt="">
+    {% else %}
+      <i class="ava ava-txt">{{ (author['nickname'] if author else '?')|initial }}</i>
+    {% endif %}
+    <span class="au-main">
+      <b>{{ author['nickname'] if author else '用户' }}</b>
+      <em>信用 {{ arep['score'] }} · {{ arep['level'] }} · 成交 {{ arep['trade'] }} 笔 · 互助 {{ arep['help'] }} 次</em>
+    </span>
+    <span class="au-go">主页 ›</span>
+  </a>
+
   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
     <span class="tag {{ 'mint' if c['form']=='help' else ('pri' if c['form']=='trade' else '') }}">{{ FORMS[c['form']] }}</span>
     {% if c['status'] != 'open' %}<span class="tag">已结束</span>{% endif %}
@@ -28,8 +41,10 @@
     </div>
   {% elif c['form'] == 'help' and h %}
     {% if h['reward'] > 0 %}
-      <div style="color:var(--mint);font-weight:800;font-size:24px">悬赏 ¥{{ '%.2f'|format(h['reward']) }}</div>
-      <div class="muted">{{ '报酬已托管' if h['escrowed'] else '报酬未托管，暂不公开招募' }}</div>
+      <div style="color:var(--mint);font-weight:800;font-size:24px">单人 ¥{{ '%.2f'|format(h['reward']) }} × {{ h['quota'] }} 人
+        <span style="font-size:13px;color:var(--ink3);font-weight:600">已接 {{ h['taken'] }}/{{ h['quota'] }}</span></div>
+      <div class="muted">合计托管 ¥{{ '%.2f'|format(h['amount_total'] or (h['reward'] * h['quota'])) }}
+        {% if h['deadline'] %}· 截止 {{ h['deadline'][:10] }}{% endif %}</div>
     {% else %}
       <div class="tag mint" style="font-size:13px;padding:5px 10px">纯互助 · 无报酬</div>
     {% endif %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}添加店铺 · 校园周边{% endblock %}
+{% block content %}
+<div class="wrap">
+  <h1 class="h1">添加一家门店</h1>
+  <p class="muted" style="margin:0 0 14px">只填店名也能提交；同名店铺会直接跳到它的页面，你在那里打分评价即可。</p>
+  <form class="form-card" method="post">
+    <label class="f"><span>店铺名称</span>
+      <input type="text" name="name" required maxlength="30" placeholder="如：三食堂旁的牛肉面"></label>
+    <label class="f"><span>类型</span>
+      <select name="kind">{% for k in kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select></label>
+    <label class="f"><span>位置（选填）</span>
+      <input type="text" name="address" maxlength="60" placeholder="如：学校西门对面 50 米"></label>
+    <label class="f"><span>一句话介绍（选填）</span>
+      <input type="text" name="intro" maxlength="200" placeholder="如：人均 15，牛肉给得多"></label>
+    <button class="btn block" type="submit" style="margin-top:12px">添加并去评价</button>
+  </form>
+  <p class="muted xs" style="margin:12px 0 0">当前学校：{{ cur['name'] }} · 店铺只在本校展示</p>
+</div>
+{% endblock %}

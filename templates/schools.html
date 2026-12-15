@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}我的校园 · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap">
+  <h1 class="h1" style="margin:16px 0 4px">我的校园</h1>
+  <p class="muted" style="margin:0 0 14px">一个账号可以加入多个校园；「当前校园」决定你发布内容归属、看到的治理范围</p>
+
+  <div class="sec-h">已加入 <span class="muted">{{ joined|length }}</span></div>
+  {% for s in joined %}
+  <div class="school-row {{ 'cur' if s['id'] == cur }}">
+    <div class="sr-main">
+      <b>{{ s['name'] }} {% if s['id'] == cur %}<span class="tag mint">当前</span>{% endif %}</b>
+      <em>{{ s['partners'] }} 位合伙人 · 加入于 {{ s['joined'][:10] }}</em>
+    </div>
+    <div class="sr-ops">
+      <a class="btn ghost sm" href="{{ url_for('school_home', sid=s['id']) }}">进校园</a>
+      {% if s['id'] != cur %}
+      <form method="post" action="{{ url_for('my_schools_switch') }}" style="display:inline">
+        <input type="hidden" name="school_id" value="{{ s['id'] }}">
+        <input type="hidden" name="next" value="{{ next or url_for('home') }}">
+        <button class="btn sm" type="submit">设为当前</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% else %}
+  <div class="empty" style="padding:24px"><div class="em">校</div>还没有加入任何校园，先在下面加入一个</div>
+  {% endfor %}
+
+  <div class="sec-h">加入更多学校</div>
+  {% for s in joinable %}
+  <div class="school-row">
+    <div class="sr-main">
+      <b>{{ s['name'] }}</b>
+      <em>{{ s['partners'] }} 位合伙人 · {{ s['members'] }} 位成员</em>
+    </div>
+    <div class="sr-ops">
+      <form method="post" action="{{ url_for('my_schools_join') }}" style="display:inline">
+        <input type="hidden" name="school_id" value="{{ s['id'] }}">
+        <input type="hidden" name="next" value="{{ next or '' }}">
+        <button class="btn sm" type="submit">加入</button>
+      </form>
+    </div>
+  </div>
+  {% else %}
+  <div class="empty" style="padding:22px"><div class="em">＋</div>暂时没有其他可加入的校园（新校园需先有合伙人入驻）</div>
+  {% endfor %}
+
+  <p class="muted" style="margin:14px 0 24px;font-size:12.5px;line-height:1.9">
+    规则：只有「已有一位在岗合伙人」的校园才开放加入。加入后你可以浏览该校园的帖子与交易，
+    并可在个人主页展示你加入的全部校园。
+  </p>
+</div>
+{% endblock %}

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{% block title %}校园集市{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11">
 </head>
 <body>
 <div class="app {% block appclass %}{% endblock %}">
@@ -36,6 +36,8 @@
       <b>首</b>首页</a>
     <a href="{{ url_for('third') }}" class="{{ 'on' if request.endpoint in ('third',) }}">
       <b>拓</b>拓展功能</a>
+    <a href="{{ url_for('shops') }}" class="{{ 'on' if request.endpoint in ('shops','shop_detail','shop_new') }}">
+      <b>周</b>校园周边</a>
     <a href="{{ url_for('publish') }}" class="{{ 'on' if request.endpoint in ('publish','publish_form') }}">
       <b>发</b>发布</a>
     <a href="{{ url_for('msg_list') }}" class="{{ 'on' if request.endpoint in ('msg_list','chat') }}">

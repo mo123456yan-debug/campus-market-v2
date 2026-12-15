@@ -9,5 +9,6 @@ Page({
     })).catch(e => api.toast(e.msg))
   },
   setRole(e) { this.setData({ role: e.currentTarget.dataset.r }); this.load() },
-  goOrder(e) { wx.navigateTo({ url: '/pages/order/order?id=' + e.currentTarget.dataset.id }) }
+  goOrder(e) { wx.navigateTo({ url: '/pages/order/order?id=' + e.currentTarget.dataset.id }) },
+  goReview(e) { wx.navigateTo({ url: '/pages/review/review?kind=order&id=' + e.currentTarget.dataset.id }) }
 })

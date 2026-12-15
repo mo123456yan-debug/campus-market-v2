@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{% block title %}管理控制台 · 校园集市{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=9">
+<style>
+  body{background:#0f1420}
+  .adm-top{position:sticky;top:0;z-index:20;background:#0b0f18;border-bottom:1px solid #1e2735;
+    display:flex;align-items:center;gap:12px;padding:12px 18px;flex-wrap:wrap}
+  .adm-top .brand{color:#fff;font-weight:700;font-size:15px;letter-spacing:.5px}
+  .adm-top .brand i{background:#2f6bff;color:#fff;border-radius:7px;padding:2px 7px;font-style:normal;margin-right:6px}
+  .adm-top .who{color:#8b96a8;font-size:12px}
+  .adm-top .sp{flex:1}
+  .adm-top a.act{color:#b9c6da;font-size:12.5px;border:1px solid #253142;border-radius:999px;padding:4px 11px}
+  .adm-main{background:#f4f6fa;min-height:100vh;border-radius:0}
+  .adm-note{background:#12243c;color:#9fc0ee;font-size:12px;padding:8px 18px}
+</style>
+</head>
+<body>
+<div class="app wide adm">
+  <header class="adm-top">
+    <span class="brand"><i>管</i>校园集市 · 管理控制台</span>
+    <span class="who">{{ g.user['nickname'] }}（{{ roles.get(g.user['role'], g.user['role']) }}{% if g.user['school'] %} · {{ g.user['school'] }}{% endif %}）</span>
+    <span class="sp"></span>
+    <a class="act" href="{{ url_for('admin') }}">控制台首页</a>
+    <a class="act" href="{{ url_for('home') }}" target="_blank">预览前台</a>
+    <a class="act" href="{{ url_for('logout') }}">退出</a>
+  </header>
+  <div class="adm-note">这是独立管理端，不展示任何前台内容。所有修改即时写入数据库，前台与小程序同步生效。</div>
+
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% if msgs %}<div class="flash" id="flash">
+      {% for cat, m in msgs %}<div class="{{ cat }}">{{ m }}</div>{% endfor %}
+    </div>{% endif %}
+  {% endwith %}
+
+  <div class="adm-main">
+  {% block content %}{% endblock %}
+  </div>
+</div>
+<script>
+  setTimeout(function(){var f=document.getElementById('flash');
+    if(f){f.style.transition='opacity .4s';f.style.opacity=0;setTimeout(function(){f.remove()},400)}},2600);
+</script>
+</body>
+</html>

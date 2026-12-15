@@ -6,17 +6,15 @@ Flask + SQLite 的可运行原型：首页 / 发布 / 消息 / 我的，内容�
 
 ```bash
 pip3 install -r requirements.txt
-python3 seed.py          # 生成演示数据（会清空旧库）
+python3 bootstrap.py     # 空库时建表 + 建管理员（不灌演示数据）
 python3 app.py           # http://127.0.0.1:5002
 ```
 
-演示账号：
+账号与密钥只存在服务器端（SQLite + settings 表），仓库、网页前端与小程序代码里都不含任何账号口令。
 
-| 角色 | 账号 | 密码 | 能做什么 |
-|---|---|---|---|
-| 管理员 | admin | admin123 | 审核、分类、合伙人、提现、退款、用户、公告、支付配置 |
-| 学生 | lin | 123456 | 发布、下单、接求助、消息、钱包 |
-| 合伙人 | hezuo | 123456 | 在我的 → 接口信息里提交第三方接入 |
+- 正式环境首次启动：`ADMIN_INIT_PASSWORD=<至少8位>` 决定管理员初始密码；不配则随机生成并打印到部署日志。
+- 需要演示数据（仅开发/演示环境）：`SEED_DEMO=1 python3 bootstrap.py && python3 seed.py`。
+- 已有的演示数据可以在后台「用户管理 → 正式上线 · 清空演示数据」一键清空（会先自动备份 campus.db）。
 
 ## 目录
 
@@ -150,7 +148,7 @@ miniapp/
 2. AppID 选「测试号」或点「使用游客模式」；`project.config.json` 里的 `touristappid` 是占位。
 3. 详情 → 本地设置 → 勾选 **不校验合法域名、web-view（业务域名）、TLS 版本以及 HTTPS 证书**。
 4. 编译。首页会直接拉取线上数据（`app.js` 里 `baseUrl: 'https://campus-market-v2.go.altare.global'`）。
-5. 用网页版已注册的账号登录，例如 `wang / 123456`。
+5. 用网页版已注册的账号登录（小程序代码里不含任何账号口令，账号校验都在服务器）。
 
 ### 要正式发布，绕不过这三件事
 

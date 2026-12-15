@@ -17,7 +17,9 @@
     "pages/school/school",
     "pages/review/review",
     "pages/third/third",
-    "pages/partner/partner"
+    "pages/partner/partner",
+    "pages/shops/shops",
+    "pages/shop/shop"
   ],
   "window": {
     "backgroundTextStyle": "dark",
@@ -27,8 +29,9 @@
     "backgroundColor": "#f5f5f5"
   },
   "tabBar": {
+    "custom": true,
     "color": "#8a8a8a",
-    "selectedColor": "#1a1a1a",
+    "selectedColor": "#2f6bff",
     "backgroundColor": "#ffffff",
     "borderStyle": "black",
     "list": [
@@ -41,8 +44,8 @@
         "text": "拓展功能"
       },
       {
-        "pagePath": "pages/publish/publish",
-        "text": "发布"
+        "pagePath": "pages/shops/shops",
+        "text": "校园周边"
       },
       {
         "pagePath": "pages/msg/msg",

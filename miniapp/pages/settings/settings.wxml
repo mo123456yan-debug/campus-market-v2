@@ -1,10 +1,19 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view class="card">
     <view class="label">个人资料</view>
     <view class="field"><text>昵称</text><input data-f="nickname" value="{{nickname}}" bindinput="onF" placeholder="2-20 字" /></view>
     <view class="field"><text>真实姓名</text><input data-f="realname" value="{{realname}}" bindinput="onF" placeholder="用于提现" /></view>
     <view class="field"><text>手机号</text><input data-f="phone" value="{{phone}}" bindinput="onF" placeholder="选填" /></view>
     <view class="btn mt" bindtap="saveProfile">保存资料</view>
+  </view>
+
+  <view class="card">
+    <view class="label">字体大小</view>
+    <view class="fonts">
+      <view wx:for="{{fsLevels}}" wx:key="k" class="fontopt {{fsLevel==item.k?'on':''}}" data-k="{{item.k}}" bindtap="onFont">{{item.name}}</view>
+    </view>
+    <view class="fs-preview">这是正文预览：同校同学之间的闲置交易与互助，还价、接单、评价都在这里完成。</view>
+    <view class="muted mt">设置后全站页面文字按比例缩放，只影响本机显示，不同步到其他设备。</view>
   </view>
 
   <view class="card">

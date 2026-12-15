@@ -1,5 +1,7 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 Page({
+  behaviors: [fontBehavior],
   data: { username: '', password: '', mode: 'login', loading: false, schools: [], schoolIndex: -1, schoolId: 0 },
   onLoad() {
     api.get('/api/schools').then(r => this.setData({ schools: r.joinable || [] })).catch(() => {})

@@ -1,5 +1,7 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 Page({
+  behaviors: [fontBehavior],
   data: { items: [], school: '', loading: false },
   onShow() {
     if (this.getTabBar && this.getTabBar()) this.getTabBar().setSelected(2)

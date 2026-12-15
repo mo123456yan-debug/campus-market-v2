@@ -31,9 +31,10 @@
 
     <view class="card nav">
       <view class="navrow" data-url="/pages/wallet/wallet" bindtap="goPage"><text>我的钱包</text><text class="muted">充值与提现 ›</text></view>
+      <view class="navrow" data-url="/pages/schools/schools" bindtap="goPage"><text>我的校园</text><text class="muted">切换 / 加入更多 ›</text></view>
       <view class="navrow" data-url="/pages/orders/orders" bindtap="goPage"><text>我的订单</text><text class="muted">买到的 / 卖出的 ›</text></view>
       <view class="navrow" data-url="/pages/helps/helps" bindtap="goPage"><text>我的求助</text><text class="muted">发布的 / 接的 ›</text></view>
-      <view class="navrow" data-url="/pages/partner/partner" bindtap="goPage"><text>合作伙伴</text><text class="muted">申请接入 ›</text></view>
+      <view class="navrow" data-url="/pages/partner/partner" bindtap="goPage"><text>第三方接入</text><text class="muted">申请接入入口 ›</text></view>
       <view class="navrow" data-url="/pages/settings/settings" bindtap="goPage"><text>设置</text><text class="muted">昵称 / 密码 / 实名 ›</text></view>
     </view>
 

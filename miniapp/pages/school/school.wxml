@@ -1,0 +1,31 @@
+<view class="wrap">
+  <view class="hero">
+    <view class="hero-name">{{school.name}}</view>
+    <view class="hero-stat">{{stat.members}} 位成员 · {{stat.partners}} 位合伙人 · {{stat.posts}} 条在线内容</view>
+    <view class="hero-preview">预览模式 · 仅浏览，不能发布任何内容</view>
+    <view class="hero-ops">
+      <text wx:if="{{school.is_current}}" class="tag on">这是你的当前校园</text>
+      <block wx:elif="{{joined}}">
+        <text class="tag">你已加入</text>
+        <text class="btn-mini light" bindtap="use">设为当前校园</text>
+      </block>
+      <text wx:else class="btn-mini light" bindtap="join">加入该校园</text>
+    </view>
+  </view>
+
+  <view class="label mt">该校在线内容 {{items.length}}</view>
+  <view wx:for="{{items}}" wx:key="id" class="item" data-id="{{item.id}}" bindtap="openDetail">
+    <view class="row">
+      <text class="tag">{{item.form_cn}}</text>
+      <text class="tag">{{item.cat}}</text>
+      <text wx:if="{{item.form=='trade'}}" class="tag money">¥{{item.price}}</text>
+      <text wx:if="{{item.form=='help'}}" class="tag money">单人 ¥{{item.reward}} × {{item.quota}}</text>
+    </view>
+    <view class="body">{{item.excerpt}}</view>
+    <view class="row between meta">
+      <text class="muted">{{item.nickname}}</text>
+      <text class="muted">{{item.time}} · {{item.views}} 浏览</text>
+    </view>
+  </view>
+  <view wx:if="{{!loading && items.length==0}}" class="empty">该校园还没有在线内容</view>
+</view>

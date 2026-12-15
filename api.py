@@ -177,6 +177,19 @@ def cats():
     return ok(items=[{"id": r["id"], "name": r["name"], "form": r["form"]} for r in rows])
 
 
+@api_bp.get("/partners")
+def partners():
+    db = core().get_db()
+    rows = db.execute("SELECT id,name,subcat,intro,url,clicks FROM partners "
+                      "WHERE status='online' ORDER BY weight ASC, clicks DESC, id DESC").fetchall()
+    items = [{"id": r["id"], "name": r["name"], "subcat": r["subcat"] or "其他服务",
+              "intro": r["intro"] or "", "url": r["url"] or "", "clicks": r["clicks"]} for r in rows]
+    groups = {}
+    for it in items:
+        groups.setdefault(it["subcat"], []).append(it)
+    return ok(items=items, groups=groups, total=len(items))
+
+
 @api_bp.get("/feed")
 def feed():
     c = core()

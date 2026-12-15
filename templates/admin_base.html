@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{% block title %}管理控制台 · 校园集市{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=9">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
 <style>
   body{background:#0f1420}
   .adm-top{position:sticky;top:0;z-index:20;background:#0b0f18;border-bottom:1px solid #1e2735;
@@ -22,13 +22,17 @@
 <div class="app wide adm">
   <header class="adm-top">
     <span class="brand"><i>管</i>校园集市 · 管理控制台</span>
-    <span class="who">{{ g.user['nickname'] }}（{{ roles.get(g.user['role'], g.user['role']) }}{% if g.user['school'] %} · {{ g.user['school'] }}{% endif %}）</span>
+    <span class="who">{{ g.user['nickname'] }}（{{ roles.get(g.user['role'], g.user['role']) }}{% if g.user['role']=='partner' %} · 仅本校{% endif %}{% if g.user['school'] %} · {{ g.user['school'] }}{% endif %}）</span>
     <span class="sp"></span>
     <a class="act" href="{{ url_for('admin') }}">控制台首页</a>
     <a class="act" href="{{ url_for('home') }}" target="_blank">预览前台</a>
     <a class="act" href="{{ url_for('logout') }}">退出</a>
   </header>
-  <div class="adm-note">这是独立管理端，不展示任何前台内容。所有修改即时写入数据库，前台与小程序同步生效。</div>
+  <div class="adm-note">
+    {% if is_admin %}这是独立管理端，不展示任何前台内容。所有修改即时写入数据库，前台与小程序同步生效。
+    {% else %}合伙人治理台：与管理员同一套界面，但只显示 <b>{{ my_school['name'] if my_school else '本校' }}</b> 的数据；封禁用户需提交申请由管理员终审。
+    {% endif %}
+  </div>
 
   {% with msgs = get_flashed_messages(with_categories=true) %}
     {% if msgs %}<div class="flash" id="flash">

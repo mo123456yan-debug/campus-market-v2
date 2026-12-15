@@ -38,6 +38,7 @@ Page({
       this.setData({ partners: items, pTotal: r.total || 0 })
     }).catch(() => {})
   },
+  goThird() { wx.switchTab({ url: '/pages/third/third' }) },
   goPartner(e) {
     const p = this.data.partners[e.currentTarget.dataset.i]
     if (!p || !p.url) { api.toast('该服务暂无外链'); return }

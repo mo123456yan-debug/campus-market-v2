@@ -1,35 +1,56 @@
 <view class="wrap fs-{{fsLevel}}">
-  <view class="card">
-    <view class="label">选分类</view>
-    <picker range="{{cats}}" range-key="name" value="{{catIndex}}" bindchange="pickCat">
-      <view class="picker">
-        <text>{{cats[catIndex].name}} · {{cats[catIndex].form}}</text>
-        <text class="muted">切换</text>
+
+  <!-- 第一步：选分类（与网页版 publish.html 的卡片网格一致） -->
+  <block wx:if="{{step=='cats'}}">
+    <view class="h1">要发点什么</view>
+    <view class="muted sub">选一个分类，进入对应表单。分类由后台配置，新增分类无需改代码。</view>
+
+    <view class="pgrid">
+      <view wx:for="{{cats}}" wx:key="id" class="pcard" data-i="{{index}}" bindtap="pickCat">
+        <view class="pico">{{item.ico}}</view>
+        <view class="pname">{{item.name}}</view>
+        <view class="pdesc">{{item.desc}}</view>
       </view>
-    </picker>
-  </view>
-
-  <view class="card">
-    <view class="label">想说的话</view>
-    <textarea class="ta" placeholder="写清楚要卖/要帮忙的内容、时间地点、价格…" value="{{text}}" bindinput="onText" maxlength="800" />
-    <view class="muted">标题自动取正文前 40 字；有需要会在「消息」里私信你</view>
-  </view>
-
-  <view class="card" wx:if="{{form=='trade'}}">
-    <view class="row between"><text class="label">价格</text><input class="input s" type="digit" placeholder="0.00" value="{{price}}" bindinput="onPrice" /></view>
-    <view class="row between mt"><text class="label">库存</text><input class="input s" type="number" placeholder="1" value="{{stock}}" bindinput="onStock" /></view>
-  </view>
-
-  <view class="card" wx:if="{{form=='help'}}">
-    <view class="row between"><text class="label">需要人数</text><input class="input s" type="number" placeholder="1" value="{{quota}}" bindinput="onQuota" /></view>
-    <view class="row between mt"><text class="label">单人报酬</text><input class="input s" type="digit" placeholder="必填，如 5.00" value="{{reward}}" bindinput="onReward" /></view>
-    <view class="row between mt"><text class="label">接单截止</text><input class="input s wide" placeholder="2026-12-30" value="{{deadline}}" bindinput="onDeadline" /></view>
-    <view class="payline">
-      <text>发布即托管到平台：{{quota}} 人 × ¥{{reward || 0}} = <text class="money">¥{{total}}</text></text>
     </view>
-    <view class="muted">余额 ¥{{balance}} · 接单完成才打款给接单人，到期没接满自动退回</view>
-  </view>
+    <view wx:if="{{!cats.length}}" class="empty">后台还没有可用分类</view>
+  </block>
 
-  <view class="btn" bindtap="submit">{{submitting? '提交中…' : '提交发布'}}</view>
-  <view class="muted center">报酬类帖子必须托管成功才算发布成功</view>
+  <!-- 第二步：填表（表单字段随分类变化） -->
+  <block wx:else>
+    <view class="backbar" bindtap="backCats">‹ 换个分类</view>
+    <view class="h1">发布到「{{cat.name}}」</view>
+    <view class="muted sub">{{formTip}}</view>
+
+    <view class="card">
+      <view class="label">想说的话</view>
+      <textarea class="ta" maxlength="1000" value="{{text}}" bindinput="onText"
+        placeholder="一句话说清就行，比如「求推荐能自习到 10 点半的教室」；越具体越好：成色、时间地点、要求…" />
+      <view class="cnt">{{text.length}}/1000</view>
+    </view>
+
+    <view class="card" wx:if="{{form=='trade'}}">
+      <view class="f2">
+        <view class="f"><view class="fl">单价（元）</view><input type="digit" value="{{price}}" bindinput="onPrice" placeholder="0.00" /></view>
+        <view class="f"><view class="fl">库存数量</view><input type="number" value="{{stock}}" bindinput="onStock" placeholder="1" /></view>
+      </view>
+    </view>
+
+    <view class="card" wx:if="{{form=='help'}}">
+      <view class="f2">
+        <view class="f"><view class="fl">需要人数（默认 1）</view><input type="number" value="{{quota}}" bindinput="onQuota" placeholder="1" /></view>
+        <view class="f"><view class="fl">单人报酬（元）</view><input type="digit" value="{{reward}}" bindinput="onReward" placeholder="如 5.00" /></view>
+      </view>
+      <view class="f"><view class="fl">接单截止时间</view><input value="{{deadline}}" bindinput="onDeadline" placeholder="如 2026-12-30" /></view>
+
+      <view class="pay">
+        <view class="pv"><text>单人报酬</text><text>¥{{reward || '0.00'}}</text></view>
+        <view class="pv"><text>需要人数</text><text>{{quota}} 人</text></view>
+        <view class="pv total"><text>发布时立即托管</text><text>¥{{total}}</text></view>
+        <view class="pvtip">当前余额 <text class="bal">¥{{balance}}</text> · 截止前接满即打款给接单人，到期未接满自动退回余额</view>
+      </view>
+    </view>
+
+    <view class="btn" bindtap="submit">{{submitting ? '提交中…' : '提交发布'}}</view>
+    <view class="muted center tip">提交即从余额扣款托管，不需要二次确认；余额不足会拦下</view>
+  </block>
 </view>

@@ -21,6 +21,7 @@ from flask import (Flask, abort, flash, g, redirect, render_template, request,
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import payments as pays
+import wxmini
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 DATA_DIR = os.environ.get("CAMPUS_DATA_DIR", BASE_DIR)
@@ -64,6 +65,26 @@ CREATE TABLE IF NOT EXISTS schools (
     name TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL DEFAULT 'on',
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_schools (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    school_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(user_id, school_id)
+);
+CREATE TABLE IF NOT EXISTS reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,                      -- order / help
+    ref_id INTEGER NOT NULL,                 -- orders.id / help_orders.id
+    content_id INTEGER NOT NULL DEFAULT 0,
+    school_id INTEGER NOT NULL DEFAULT 0,
+    from_id INTEGER NOT NULL,
+    to_id INTEGER NOT NULL,
+    stars INTEGER NOT NULL DEFAULT 5,        -- 五星制
+    comment TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE(kind, ref_id, from_id)
 );
 CREATE TABLE IF NOT EXISTS ban_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -242,6 +263,7 @@ CREATE TABLE IF NOT EXISTS partners (
     status TEXT NOT NULL DEFAULT 'pending',   -- pending/online/off/rejected
     clicks INTEGER NOT NULL DEFAULT 0,
     weight INTEGER NOT NULL DEFAULT 100,
+    school_id INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (
@@ -345,6 +367,15 @@ def migrate(conn):
     except sqlite3.Error:
         conn.rollback()
 
+    # 用户 ↔ 学校多对多：老用户把当前学校补成「已加入」
+    try:
+        for u in conn.execute("SELECT id, school_id FROM users WHERE IFNULL(school_id,0)<>0").fetchall():
+            conn.execute("INSERT OR IGNORE INTO user_schools (user_id,school_id,created_at) VALUES (?,?,?)",
+                         (u[0], u[1], datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+        conn.commit()
+    except sqlite3.Error:
+        conn.rollback()
+
 
 def init_db():
     os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -369,6 +400,17 @@ def admin_required(view):
     @wraps(view)
     def wrapped(*a, **k):
         if g.user is None or g.user["role"] != "admin":
+            abort(403)
+        return view(*a, **k)
+    return wrapped
+
+
+def mod_required(view):
+    """管理员 + 合伙人共用（合伙人内部再按学校收敛）"""
+    from functools import wraps
+    @wraps(view)
+    def wrapped(*a, **k):
+        if g.user is None or g.user["role"] not in ("admin", "partner"):
             abort(403)
         return view(*a, **k)
     return wrapped
@@ -569,7 +611,11 @@ def initial(name):
 
 
 def reputation(uid):
-    """综合信用：完成量加分，纠纷与关闭扣分，40 分保底"""
+    """综合信用分 = 其他用户对该用户交易/互助的五星评价均值 × 20（跨全部已加入学校汇总）
+
+    - 没有任何评价时 score=0、level='暂无评价'，前端显示「暂无评价」
+    - 评价 1~5 星，均值即信用档位来源；纠纷数量单独展示，不参与扣分，避免双方互评博弈
+    """
     db = get_db()
     trade = db.execute("SELECT COUNT(*) c, IFNULL(SUM(amount),0) s FROM orders "
                        "WHERE status='done' AND (seller_id=? OR buyer_id=?)", (uid, uid)).fetchone()
@@ -577,13 +623,121 @@ def reputation(uid):
                            "WHERE ho.status='done' AND ho.helper_id=?", (uid,)).fetchone()
     disputes = db.execute("SELECT COUNT(*) c FROM orders o JOIN contents c ON c.id=o.content_id "
                           "WHERE c.user_id=? AND o.status IN ('refunding','refunded')", (uid,)).fetchone()
-    appeals = db.execute("SELECT COUNT(*) c FROM help_orders ho JOIN contents c ON c.id=ho.content_id "
-                         "WHERE c.user_id=? AND ho.status='closed'", (uid,)).fetchone()
-    score = max(40, min(100, 100 - 10 * (disputes["c"] + appeals["c"])))
+    rv = db.execute("SELECT COUNT(*) c, IFNULL(AVG(stars),0) a FROM reviews WHERE to_id=?",
+                    (uid,)).fetchone()
+    n = rv["c"] or 0
+    stars = round(rv["a"] or 0, 2)
+    score = int(round(stars * 20)) if n else 0
+    if not n:
+        level = "暂无评价"
+    elif score >= 90:
+        level = "优秀"
+    elif score >= 75:
+        level = "良好"
+    elif score >= 60:
+        level = "一般"
+    else:
+        level = "待观察"
     return {"trade": trade["c"], "gmv": round(trade["s"] or 0, 2), "help": help_done["c"],
-            "disputes": disputes["c"], "score": score,
-            "level": ("优秀" if score >= 95 else "良好" if score >= 85 else
-                      "一般" if score >= 70 else "待观察")}
+            "disputes": disputes["c"], "score": score, "stars": stars, "reviews": n, "level": level}
+
+
+# ---------- 学校（多校园） ----------
+def schools_all():
+    """全部学校 + 合伙人数量 + 成员数量（只有带合伙人的学校可被注册/加入）"""
+    return get_db().execute(
+        "SELECT s.id, s.name, s.status,"
+        " (SELECT COUNT(*) FROM users x WHERE x.role='partner' AND x.status='active' AND x.school_id=s.id) AS partners,"
+        " (SELECT COUNT(*) FROM user_schools us WHERE us.school_id=s.id) AS members"
+        " FROM schools s ORDER BY s.id").fetchall()
+
+
+def schools_joinable():
+    """可注册 / 可加入：学校启用中，且至少有一个在岗合伙人"""
+    return [s for s in schools_all() if s["status"] == "on" and (s["partners"] or 0) > 0]
+
+
+def school_by_id(sid):
+    return get_db().execute("SELECT * FROM schools WHERE id=?", (sid,)).fetchone()
+
+
+def user_schools_of(uid):
+    """该用户已加入的学校（含是否当前）"""
+    return get_db().execute(
+        "SELECT s.id, s.name, us.created_at AS joined,"
+        " (SELECT COUNT(*) FROM users x WHERE x.role='partner' AND x.status='active' AND x.school_id=s.id) AS partners,"
+        " (SELECT school_id FROM users u WHERE u.id=?) AS cur"
+        " FROM user_schools us JOIN schools s ON s.id=us.school_id"
+        " WHERE us.user_id=? ORDER BY us.id", (uid, uid)).fetchall()
+
+
+def current_school(u):
+    if not u:
+        return None
+    return get_db().execute("SELECT * FROM schools WHERE id=?", (u["school_id"] or 0,)).fetchone()
+
+
+def join_school(uid, sid):
+    """加入校园（幂等）；没有当前学校时顺手设为当前"""
+    db = get_db()
+    s = db.execute("SELECT * FROM schools WHERE id=? AND status='on'", (sid,)).fetchone()
+    if not s:
+        return False, "该校园不存在或已停用"
+    if not db.execute("SELECT 1 FROM users WHERE role='partner' AND status='active' AND school_id=?",
+                      (sid,)).fetchone():
+        return False, "该校园暂无合伙人，暂不能加入"
+    db.execute("INSERT OR IGNORE INTO user_schools (user_id,school_id,created_at) VALUES (?,?,?)",
+               (uid, sid, now()))
+    u = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not (u["school_id"] or 0):
+        db.execute("UPDATE users SET school_id=?, school=? WHERE id=?", (sid, s["name"], uid))
+    db.commit()
+    return True, ""
+
+
+def switch_school(uid, sid):
+    db = get_db()
+    if not db.execute("SELECT 1 FROM user_schools WHERE user_id=? AND school_id=?", (uid, sid)).fetchone():
+        return False, "你还没有加入该校园"
+    s = school_by_id(sid)
+    if not s:
+        return False, "校园不存在"
+    db.execute("UPDATE users SET school_id=?, school=? WHERE id=?", (sid, s["name"], uid))
+    db.commit()
+    return True, ""
+
+
+# ---------- 五星评价 ----------
+def review_of(kind, ref_id, from_id):
+    return get_db().execute("SELECT * FROM reviews WHERE kind=? AND ref_id=? AND from_id=?",
+                            (kind, ref_id, from_id)).fetchone()
+
+
+def reviews_about(uid, limit=20):
+    return get_db().execute(
+        "SELECT r.*, u.nickname, u.avatar FROM reviews r JOIN users u ON u.id=r.from_id "
+        "WHERE r.to_id=? ORDER BY r.id DESC LIMIT ?", (uid, limit)).fetchall()
+
+
+def add_review(kind, ref_id, from_id, to_id, content_id, stars, comment=""):
+    db = get_db()
+    stars = max(1, min(5, int(stars or 5)))
+    if from_id == to_id:
+        return False, "不能给自己评价"
+    if review_of(kind, ref_id, from_id):
+        return False, "你已评价过这笔交易"
+    sid = 0
+    if content_id:
+        row = db.execute("SELECT school_id FROM contents WHERE id=?", (content_id,)).fetchone()
+        sid = (row["school_id"] if row else 0) or 0
+    db.execute("INSERT INTO reviews (kind,ref_id,content_id,school_id,from_id,to_id,stars,comment,created_at)"
+               " VALUES (?,?,?,?,?,?,?,?,?)",
+               (kind, ref_id, content_id, sid, from_id, to_id, stars, (comment or "")[:200], now()))
+    db.commit()
+    notify(to_id, "notice", "收到一条评价",
+           f"{g.user['nickname'] if g.get('user') else '对方'} 给了你 {stars} 星" +
+           (f"：{comment[:40]}" if comment else ""), f"u:{to_id}")
+    return True, ""
 
 
 # ============ 支付 ============
@@ -762,8 +916,11 @@ def home():
         "SELECT id,name,subcat,intro,clicks FROM partners "
         "WHERE status='online' ORDER BY weight ASC, clicks DESC, id DESC LIMIT 6").fetchall()
     p_total = db.execute("SELECT COUNT(*) c FROM partners WHERE status='online'").fetchone()["c"]
+    myschool = current_school(g.user) if g.user else None
+    n_joined = db.execute("SELECT COUNT(*) c FROM user_schools WHERE user_id=?",
+                          (g.user["id"],)).fetchone()["c"] if g.user else 0
     return render_template("home.html", items=data, cats=cats, cur=cur, q=q, notices=notice,
-                           partners=partners, p_total=p_total)
+                           partners=partners, p_total=p_total, myschool=myschool, n_joined=n_joined)
 
 
 @app.route("/third")
@@ -801,10 +958,17 @@ def third_go(pid):
 # ============ 认证 ============
 @app.route("/register", methods=["GET", "POST"])
 def register():
+    db = get_db()
+    joinable = schools_joinable()
     if request.method == "POST":
         u = request.form.get("username", "").strip()
         n = request.form.get("nickname", "").strip()
         p1, p2 = request.form.get("password", ""), request.form.get("password2", "")
+        try:
+            sid = int(request.form.get("school_id", "0") or 0)
+        except ValueError:
+            sid = 0
+        sch = next((s for s in joinable if s["id"] == sid), None)
         err = None
         if len(u) < 3:
             err = "账号至少 3 位"
@@ -812,20 +976,27 @@ def register():
             err = "密码至少 6 位"
         elif p1 != p2:
             err = "两次密码不一致"
-        db = get_db()
-        if not err and db.execute("SELECT 1 FROM users WHERE username=?", (u,)).fetchone():
+        elif not sid:
+            err = "请选择你所在学校"
+        elif not sch:
+            err = "该学校暂未开放注册（需已有合伙人入驻），请选择列表中的学校"
+        elif db.execute("SELECT 1 FROM users WHERE username=?", (u,)).fetchone():
             err = "账号已存在"
         if err:
             flash(err, "error")
         else:
-            db.execute("INSERT INTO users (username,nickname,password_hash,school,college,role,status,created_at)"
-                       " VALUES (?,?,?,?,?,'student','active',?)",
-                       (u, n, generate_password_hash(p1), request.form.get("school", "").strip(),
-                        request.form.get("college", "").strip(), now()))
+            cur = db.execute(
+                "INSERT INTO users (username,nickname,password_hash,school,college,role,status,school_id,created_at)"
+                " VALUES (?,?,?,?,?,'student','active',?,?)",
+                (u, n, generate_password_hash(p1), sch["name"],
+                 request.form.get("college", "").strip(), sid, now()))
+            db.execute("INSERT OR IGNORE INTO user_schools (user_id,school_id,created_at) VALUES (?,?,?)",
+                       (cur.lastrowid, sid, now()))
             db.commit()
-            flash("注册成功，请登录", "ok")
+            ensure_wallet(cur.lastrowid)
+            flash(f"注册成功，已加入「{sch['name']}」，请登录", "ok")
             return redirect(url_for("login"))
-    return render_template("auth.html", mode="register")
+    return render_template("auth.html", mode="register", schools=joinable)
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -872,10 +1043,10 @@ def wx_login_user(openid, unionid, nickname, avatar=""):
         nick = (nickname or "微信用户").strip()[:20] or "微信用户"
         cur = db.execute(
             "INSERT INTO users (username,nickname,password_hash,school,college,role,status,"
-            "realname,phone,wx_openid,wx_unionid,pwd_set,avatar,created_at)"
-            " VALUES (?,?,?,?,?,'student','active','','',?,?,0,?,?)",
+            "realname,phone,wx_openid,wx_unionid,pwd_set,avatar,school_id,created_at)"
+            " VALUES (?,?,?,?,?,'student','active','','',?,?,0,?,0,?)",
             (_uniq_username(db, nick), nick, generate_password_hash(uuid.uuid4().hex),
-             "甘肃中医药大学", "", openid, unionid or "", (avatar or "")[:300], now()))
+             "", "", openid, unionid or "", (avatar or "")[:300], now()))
         db.commit()
         ensure_wallet(cur.lastrowid)
         u = db.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
@@ -934,15 +1105,22 @@ def wechat_callback():
     u = wx_login_user(tok["openid"], info.get("unionid") or tok.get("unionid", ""),
                       info.get("nickname") or "", info.get("headimgurl") or "")
     flash(f"微信登录成功，欢迎 {u['nickname']}", "ok")
-    return redirect(session.pop("wx_next", url_for("home")))
+    nxt = session.pop("wx_next", url_for("home"))
+    # 微信建号没选学校：先去选校，否则收不了本校内容
+    if not (u["school_id"] or 0):
+        return redirect(url_for("my_schools", next=nxt))
+    return redirect(nxt)
 
 
 @app.route("/auth/wechat/demo")
 def wechat_demo():
     """未配置 AppID 时的演示身份，反复点击登录同一个号"""
-    wx_login_user("demo_openid_1001", "", "微信用户_演示")
+    u = wx_login_user("demo_openid_1001", "", "微信用户_演示")
     flash("已用微信演示身份登录（后台未配置 AppID 时使用）", "ok")
-    return redirect(request.args.get("next") or url_for("home"))
+    nxt = request.args.get("next") or url_for("home")
+    if not (u["school_id"] or 0):
+        return redirect(url_for("my_schools", next=nxt))
+    return redirect(nxt)
 
 
 @app.route("/publish")
@@ -966,7 +1144,7 @@ def publish_form(cid):
         # 新版表单只填一段正文，标题由正文自动截取（列表页再按字数截断加省略号）
         body = (request.form.get("text") or request.form.get("body") or "").strip()
         title = (request.form.get("title") or "").strip() or body.replace("\n", " ")[:40]
-        contact = request.form.get("contact", "").strip()
+        contact = ""  # 站点不再收集联系方式：沟通统一走站内私信，避免个人信息外泄
         cover = ""
         f = request.files.get("cover")
         if f and f.filename:
@@ -1002,12 +1180,16 @@ def publish_form(cid):
             help_total = round(help_unit * help_quota, 2)
             d = (request.form.get("deadline") or "").strip()
             help_deadline = (d + " 23:59:59") if len(d) == 10 else ""
-            if help_total > 0:
-                w = ensure_wallet(g.user["id"])
-                if round(w["available"], 2) + 1e-9 < help_total:
-                    flash(f"需要先托管 ¥{help_total:.2f}（{help_quota} 人 × ¥{help_unit:.2f}），"
-                          f"当前余额 ¥{w['available']:.2f}，请先充值", "error")
-                    return redirect(url_for("wallet"))
+            # 报酬必须发布时托管到平台：不托管就不能发，避免线下赖账
+            if help_unit < 0.01:
+                flash("请填写单人报酬（≥ ¥0.01），报酬在发布时立即托管到平台，"
+                      "接单完成才打给接单人，到期没接满原路退回", "error")
+                return redirect(request.url)
+            w = ensure_wallet(g.user["id"])
+            if round(w["available"], 2) + 1e-9 < help_total:
+                flash(f"需要先托管 ¥{help_total:.2f}（{help_quota} 人 × ¥{help_unit:.2f}），"
+                      f"当前余额 ¥{w['available']:.2f}，请先充值后再发布", "error")
+                return redirect(url_for("wallet"))
 
         audit = "online" if auto_audit_for(cat["form"]) else "pending"
         sid = g.user["school_id"] or school_id_by_name(db, g.user["school"])
@@ -1048,21 +1230,19 @@ def publish_form(cid):
                            (cont_id, "默认", price, max(1, stock)))
 
         elif cat["form"] == "help":
-            escrowed = 0
+            # 报酬已在上面校验过余额，这里只做真实扣款托管（escrowed 恒为 1）
             if help_total > 0:
                 if not debit(g.user["id"], help_total, "悬赏托管", f"help:{cont_id}"):
                     db.rollback()
                     flash("余额不足，发布未生效", "error")
                     return redirect(url_for("wallet"))
                 platform_in(help_total, "悬赏托管入账", f"help:{cont_id}")
-                escrowed = 1
             db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed,amount_total,settled)"
-                       " VALUES (?,?,?,0,?,?,?,0)",
-                       (cont_id, help_unit, help_quota, help_deadline, escrowed, help_total))
-            if help_total > 0:
-                notify(g.user["id"], "notice", "悬赏已托管",
-                       f"「{title[:16]}」已托管 ¥{help_total:.2f}（{help_quota} 人 × ¥{help_unit:.2f}）。"
-                       f"截止 {help_deadline[:10] or '未设置'}，到期未被接满将全额退回余额。", f"c:{cont_id}")
+                       " VALUES (?,?,?,0,?,1,?,0)",
+                       (cont_id, help_unit, help_quota, help_deadline, help_total))
+            notify(g.user["id"], "notice", "悬赏已托管",
+                   f"「{title[:16]}」已托管 ¥{help_total:.2f}（{help_quota} 人 × ¥{help_unit:.2f}）。"
+                   f"截止 {help_deadline[:10] or '未设置'}，到期未被接满将全额退回余额。", f"c:{cont_id}")
 
         db.commit()
         flash("已发布，正在展示" if audit == "online" else "已提交，等待审核", "ok")
@@ -1739,12 +1919,29 @@ def post_msg(conv_id, sender_id, body, card=None):
 
 
 def notify(uid, kind, title, body, ref="", card=None):
-    """系统侧发起的会话消息：平台(id=0) 发给用户"""
+    """系统侧发起的会话消息：平台(id=0) 发给用户（站内必达，微信侧能发就发）"""
     conv = get_or_make_conv(kind, 0, uid, title, ref)
     db = get_db()
     db.execute("UPDATE conversations SET title=? WHERE id=?", (title, conv["id"]))
     db.commit()
     post_msg(conv["id"], 0, body, card)
+    wx_push(uid, title, body, ref)
+
+
+def wx_push(uid, title, body, ref=""):
+    """微信侧提醒：小程序订阅消息（有 openid + 模板才发，否则静默跳过）
+
+    网页端在微信内置浏览器里无法主动推送，所以微信内的提醒统一走这里；
+    小程序端调用 wx.requestSubscribeMessage 之后，服务端才能下发一次性订阅消息。
+    """
+    try:
+        db = get_db()
+        u = db.execute("SELECT wx_openid FROM users WHERE id=?", (uid,)).fetchone()
+        if not u or not u["wx_openid"]:
+            return
+        wxmini.send_subscribe(db, u["wx_openid"], title, body, ref)
+    except Exception:
+        pass
 
 
 def deal_conv(c, other_uid):
@@ -1964,7 +2161,8 @@ def me():
         "sell": db.execute("SELECT COUNT(*) c FROM orders WHERE seller_id=?", (g.user["id"],)).fetchone()["c"],
         "help": db.execute("SELECT COUNT(*) c FROM help_orders WHERE helper_id=?", (g.user["id"],)).fetchone()["c"],
     }
-    return render_template("me.html", w=w, stat=stat,
+    return render_template("me.html", w=w, stat=stat, schools=user_schools_of(g.user["id"]),
+                           cur_school=current_school(g.user),
                            partner=db.execute("SELECT * FROM partners WHERE user_id=?", (g.user["id"],)).fetchall())
 
 
@@ -2043,7 +2241,10 @@ def my_orders():
                       f"JOIN contents c ON c.id=o.content_id "
                       f"JOIN users u ON u.id={'seller_id' if role == 'buy' else 'buyer_id'} "
                       f"WHERE o.{field}=? ORDER BY o.id DESC", (g.user["id"],)).fetchall()
-    return render_template("orders.html", rows=rows, role=role)
+    return render_template("orders.html", rows=rows, role=role,
+                           reviewed={r["ref_id"] for r in db.execute(
+                               "SELECT ref_id FROM reviews WHERE kind='order' AND from_id=?",
+                               (g.user["id"],)).fetchall()})
 
 
 @app.route("/my/contents")
@@ -2084,7 +2285,10 @@ def my_helps():
     took = db.execute("SELECT ho.*, c.title, c.id AS cid, h.reward FROM help_orders ho "
                       "JOIN contents c ON c.id=ho.content_id JOIN help_req h ON h.content_id=c.id "
                       "WHERE ho.helper_id=? ORDER BY ho.id DESC", (g.user["id"],)).fetchall()
-    return render_template("my_helps.html", mine=mine, took=took)
+    return render_template("my_helps.html", mine=mine, took=took,
+                           reviewed={r["ref_id"] for r in db.execute(
+                               "SELECT ref_id FROM reviews WHERE kind='help' AND from_id=?",
+                               (g.user["id"],)).fetchall()})
 
 
 @app.route("/settings", methods=["GET", "POST"])
@@ -2143,25 +2347,165 @@ def settings():
     return render_template("settings.html", wx_on=(wx["wx_login_on"] == "1" and bool(wx["wx_login_appid"])))
 
 
-# ============ 合伙人 ============
+# ============ 我的校园（多校园） ============
+@app.route("/my/schools")
+@login_required
+def my_schools():
+    joined = user_schools_of(g.user["id"])
+    joined_ids = {s["id"] for s in joined}
+    joinable = [s for s in schools_joinable() if s["id"] not in joined_ids]
+    return render_template("schools.html", joined=joined, joinable=joinable,
+                           cur=g.user["school_id"] or 0, next=request.args.get("next", ""))
+
+
+@app.route("/my/schools/join", methods=["POST"])
+@login_required
+def my_schools_join():
+    try:
+        sid = int(request.form.get("school_id", "0") or 0)
+    except ValueError:
+        sid = 0
+    okj, msg = join_school(g.user["id"], sid)
+    flash("已加入该校园" if okj else msg, "ok" if okj else "error")
+    return redirect(url_for("my_schools", next=request.form.get("next", "")))
+
+
+@app.route("/my/schools/switch", methods=["POST"])
+@login_required
+def my_schools_switch():
+    try:
+        sid = int(request.form.get("school_id", "0") or 0)
+    except ValueError:
+        sid = 0
+    oks, msg = switch_school(g.user["id"], sid)
+    flash("已切换当前校园" if oks else msg, "ok" if oks else "error")
+    return redirect(request.form.get("next") or url_for("my_schools"))
+
+
+@app.route("/s/<int:sid>")
+def school_home(sid):
+    """校园主页：他人点进来看的是预览模式，只读，不能发布"""
+    db = get_db()
+    s = school_by_id(sid)
+    if not s:
+        abort(404)
+    items = db.execute(
+        "SELECT c.*, u.nickname, u.avatar FROM contents c JOIN users u ON u.id=c.user_id "
+        "WHERE c.school_id=? AND c.audit='online' AND c.status='open' "
+        "ORDER BY COALESCE(NULLIF(c.bumped_at,''), c.created_at) DESC, c.id DESC LIMIT 60",
+        (sid,)).fetchall()
+    data = []
+    for it in items:
+        d = dict(it)
+        if it["form"] == "trade":
+            sk = db.execute("SELECT MIN(price) p FROM skus WHERE content_id=?", (it["id"],)).fetchone()
+            d["price"] = sk["p"] or 0
+        elif it["form"] == "help":
+            h = db.execute("SELECT reward,quota,taken FROM help_req WHERE content_id=?", (it["id"],)).fetchone()
+            d["reward"] = h["reward"] if h else 0
+            d["quota"] = h["quota"] if h else 1
+            d["taken"] = h["taken"] if h else 0
+        data.append(d)
+    joined = bool(g.user) and bool(db.execute(
+        "SELECT 1 FROM user_schools WHERE user_id=? AND school_id=?", (g.user["id"], sid)).fetchone())
+    stat = {"members": db.execute("SELECT COUNT(*) c FROM user_schools WHERE school_id=?", (sid,)).fetchone()["c"],
+            "partners": db.execute("SELECT COUNT(*) c FROM users WHERE role='partner' AND status='active' "
+                                   "AND school_id=?", (sid,)).fetchone()["c"],
+            "posts": len(data)}
+    return render_template("school.html", s=s, items=data, joined=joined, cur_sid=(g.user["school_id"] or 0) if g.user else 0,
+                           stat=stat, is_cur=bool(g.user) and (g.user["school_id"] or 0) == sid)
+
+
+# ============ 五星评价 ============
+def _review_target(kind, rid):
+    """返回 (ok, err, ctx)：ctx 含 to_id / content_id / title"""
+    db = get_db()
+    if kind == "order":
+        o = db.execute("SELECT o.*, c.title, c.user_id AS owner FROM orders o "
+                       "JOIN contents c ON c.id=o.content_id WHERE o.id=?", (rid,)).fetchone()
+        if not o:
+            return False, "订单不存在", None
+        if g.user["id"] not in (o["buyer_id"], o["seller_id"]):
+            return False, "不是这笔订单的当事人", None
+        if o["status"] != "done":
+            return False, "订单还没完成，先完成后才能评价", None
+        to_id = o["seller_id"] if g.user["id"] == o["buyer_id"] else o["buyer_id"]
+        return True, "", {"to_id": to_id, "content_id": o["content_id"], "title": o["title"],
+                          "ref": o["id"]}
+    h = db.execute("SELECT ho.*, c.title, c.user_id AS owner FROM help_orders ho "
+                   "JOIN contents c ON c.id=ho.content_id WHERE ho.id=?", (rid,)).fetchone()
+    if not h:
+        return False, "互助单不存在", None
+    if g.user["id"] not in (h["helper_id"], h["owner"]):
+        return False, "不是这笔互助的当事人", None
+    if h["status"] != "done":
+        return False, "互助还没结算，结算后才能评价", None
+    to_id = h["owner"] if g.user["id"] == h["helper_id"] else h["helper_id"]
+    return True, "", {"to_id": to_id, "content_id": h["content_id"], "title": h["title"], "ref": h["id"]}
+
+
+@app.route("/review/<kind>/<int:rid>", methods=["GET", "POST"])
+@login_required
+def review(kind, rid):
+    if kind not in ("order", "help"):
+        abort(404)
+    okt, msg, ctx = _review_target(kind, rid)
+    if not okt:
+        flash(msg, "error")
+        return redirect(url_for("my_orders" if kind == "order" else "my_helps"))
+    done = review_of(kind, rid, g.user["id"])
+    if request.method == "POST":
+        if done:
+            flash("你已经评价过这笔交易", "warn")
+        else:
+            try:
+                stars = int(request.form.get("stars", "5") or 5)
+            except ValueError:
+                stars = 5
+            okr, msg = add_review(kind, rid, g.user["id"], ctx["to_id"], ctx["content_id"],
+                                  stars, request.form.get("comment", "").strip())
+            flash("评价已提交，感谢反馈" if okr else msg, "ok" if okr else "error")
+            done = review_of(kind, rid, g.user["id"])
+        return redirect(url_for("user_profile", uid=ctx["to_id"]))
+    other = get_db().execute("SELECT * FROM users WHERE id=?", (ctx["to_id"],)).fetchone()
+    return render_template("review.html", kind=kind, rid=rid, ctx=ctx, other=other, done=done)
+
+
+# ============ 第三方接入（与「合伙人」是两种完全不同的身份） ============
 @app.route("/partner", methods=["GET", "POST"])
 @login_required
 def partner_center():
+    """任何个人用户都能申请：填名称 + 接口地址 → 联系管理员人工审核
+
+    通过后只是在「拓展功能」里多一个入口，不会获得任何管理权限；
+    合伙人则是二级管理员（共享管理后台、只能管本校），由管理员在后台单独任命。
+    """
     db = get_db()
+    contact = get_setting("admin_contact", "") or "管理员（请在管理后台「审批规则」里填写联系方式）"
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         url = request.form.get("url", "").strip()
         if not name or not url.startswith("https://"):
-            flash("名称必填，地址必须是 https 开头", "error")
+            flash("名称必填，接口地址必须是 https 开头", "error")
+        elif db.execute("SELECT 1 FROM partners WHERE user_id=? AND status='pending'",
+                        (g.user["id"],)).fetchone():
+            flash("你还有一条待审核的申请，请等管理员处理后再提交", "warn")
         else:
-            db.execute("INSERT INTO partners (user_id,name,subcat,intro,url,status,created_at)"
-                       " VALUES (?,?,?,?,?,'pending',?)",
-                       (g.user["id"], name, request.form.get("subcat", ""), request.form.get("intro", ""), url, now()))
+            db.execute("INSERT INTO partners (user_id,name,subcat,intro,url,status,school_id,created_at)"
+                       " VALUES (?,?,?,?,?,'pending',?,?)",
+                       (g.user["id"], name, request.form.get("subcat", ""),
+                        request.form.get("intro", ""), url, g.user["school_id"] or 0, now()))
             db.commit()
-            flash("已提交，等待管理员审核", "ok")
+            for a in db.execute("SELECT id FROM users WHERE role='admin'").fetchall():
+                notify(a["id"], "notice", "新的第三方接入申请",
+                       f"{g.user['nickname']} 申请接入「{name}」：{url[:40]}", "admin")
+            flash(f"已提交。请联系管理员审核，管理员联系方式：{contact}", "ok")
+            return redirect(url_for("partner_center", done="1"))
         return redirect(url_for("partner_center"))
     mine = db.execute("SELECT * FROM partners WHERE user_id=? ORDER BY id DESC", (g.user["id"],)).fetchall()
-    return render_template("partner.html", mine=mine, is_partner=g.user["role"] in ("partner", "admin"))
+    return render_template("partner.html", mine=mine, contact=contact,
+                           is_manager=g.user["role"] in ("partner", "admin"),
+                           just_done=(request.args.get("done") == "1"))
 
 
 # ============ 个人主页 ============
@@ -2188,6 +2532,7 @@ def user_profile(uid):
             d["taken"] = h["taken"] if h else 0
         items.append(d)
     return render_template("profile.html", u=u, items=items, rep=reputation(uid),
+                           schools=user_schools_of(uid), revs=reviews_about(uid),
                            is_self=(g.user and g.user["id"] == uid))
 
 
@@ -2200,15 +2545,17 @@ def admin_login():
         row = get_db().execute("SELECT * FROM users WHERE username=?", (u,)).fetchone()
         if not row or not check_password_hash(row["password_hash"], p):
             flash("账号或密码错误", "error")
-        elif row["role"] != "admin":
-            flash("该账号不是管理员，无法进入控制台", "error")
+        elif row["role"] not in ("admin", "partner"):
+            flash("该账号没有管理权限（学生账号无法进入控制台）", "error")
         elif row["status"] == "banned":
             flash("账号已被封禁", "error")
+        elif row["role"] == "partner" and not (row["school_id"] or 0):
+            flash("合伙人账号还没绑定学校，请联系管理员设置后再登录", "error")
         else:
             session.clear()
             session["uid"] = row["id"]
             return redirect(url_for("admin"))
-    if g.user and g.user["role"] == "admin":
+    if g.user and g.user["role"] in ("admin", "partner"):
         return redirect(url_for("admin"))
     return render_template("admin_login.html")
 
@@ -2352,11 +2699,21 @@ def admin_ban_request(rid, action):
 
 
 @app.route("/admin/rule/save", methods=["POST"])
-@admin_required
+@mod_required
 def admin_rule_save():
-    set_setting("auto_audit_on", "1" if request.form.get("auto_audit_on") else "0")
-    off = [f for f in ("trade", "help", "post") if request.form.get(f"need_review_{f}")]
-    set_setting("auto_audit_off_forms", ",".join(off))
+    if g.user["role"] == "partner":
+        # 合伙人可调本校内容是否自动审批，但改动记一条通知给管理员
+        set_setting("auto_audit_on", "1" if request.form.get("auto_audit_on") else "0")
+        off = [f for f in ("trade", "help", "post") if request.form.get(f"need_review_{f}")]
+        set_setting("auto_audit_off_forms", ",".join(off))
+        for a in get_db().execute("SELECT id FROM users WHERE role='admin'").fetchall():
+            notify(a["id"], "notice", "审批规则被修改",
+                   f"{g.user['nickname']}（{g.user['school'] or '未设学校'}）修改了自动审批规则", "admin")
+    else:
+        set_setting("auto_audit_on", "1" if request.form.get("auto_audit_on") else "0")
+        off = [f for f in ("trade", "help", "post") if request.form.get(f"need_review_{f}")]
+        set_setting("auto_audit_off_forms", ",".join(off))
+    set_setting("admin_contact", (request.form.get("admin_contact") or "").strip()[:60])
     flash("审批规则已保存", "ok")
     return redirect(url_for("admin", tab="rule"))
 
@@ -2392,6 +2749,10 @@ def admin_user_edit(uid):
         return redirect(url_for("admin", tab="users"))
     sid = school_id_by_name(db, school) if school else 0
     db.execute("UPDATE users SET school=?, school_id=?, role=? WHERE id=?", (school, sid, role, uid))
+    if sid:
+        # 归属学校同时记入「已加入」，保证个人主页的校园列表与权限一致
+        db.execute("INSERT OR IGNORE INTO user_schools (user_id,school_id,created_at) VALUES (?,?,?)",
+                   (uid, sid, now()))
     db.commit()
     flash("已保存", "ok")
     return redirect(url_for("admin", tab="users"))
@@ -2400,34 +2761,45 @@ def admin_user_edit(uid):
 @app.route("/partner/console")
 @login_required
 def partner_console():
+    """旧入口保留：合伙人与管理员共用 /admin，直接跳过去"""
     if g.user["role"] not in ("partner", "admin"):
         abort(403)
-    db = get_db()
-    scope = "" if g.user["role"] == "admin" else " AND c.school_id=?"
-    args = () if g.user["role"] == "admin" else (g.user["school_id"],)
-    cats = db.execute("SELECT c.*, u.nickname, cat.name AS cat_name FROM contents c "
-                      "JOIN users u ON u.id=c.user_id JOIN categories cat ON cat.id=c.cat_id "
-                      "WHERE c.status='open'" + scope + " ORDER BY c.id DESC LIMIT 80", args).fetchall()
-    usql = "SELECT * FROM users WHERE role IN ('student','partner')"
-    if g.user["role"] != "admin":
-        usql += " AND school_id=?"
-    users = db.execute(usql + " ORDER BY id DESC LIMIT 80", args).fetchall()
-    reqs = db.execute("SELECT r.*, t.nickname AS target FROM ban_requests r JOIN users t ON t.id=r.target_id "
-                      "WHERE r.partner_id=? ORDER BY r.id DESC LIMIT 20", (g.user["id"],)).fetchall()
-    return render_template("partner_console.html", cats=cats, users=users, reqs=reqs,
-                           school=g.user["school"] or "未设置学校", is_admin=g.user["role"] == "admin")
+    return redirect(url_for("admin", tab="content"))
 
 
-# ============ 管理后台 ============
+# ============ 管理后台（管理员 + 合伙人共享同一套界面，合伙人只看本校） ============
 @app.route("/admin")
-@admin_required
 def admin():
+    if not g.user or g.user["role"] not in ("admin", "partner"):
+        abort(403)
     db = get_db()
-    tab = request.args.get("tab", "audit")
+    is_admin = g.user["role"] == "admin"
+    sid = int(g.user["school_id"] or 0) if not is_admin else 0
+    if not is_admin and not sid:
+        flash("你的账号还没有归属学校，请联系管理员在你名下设置学校后再进入治理台", "error")
+        return redirect(url_for("me"))
+    tab = request.args.get("tab") or ("audit" if is_admin else "content")
+    allowed = ({"audit", "content", "schools", "users", "banreq", "rule", "cats",
+                "partners", "withdraw", "dispute", "notice", "pay"} if is_admin
+               else {"audit", "content", "users", "banreq", "rule"})
+    if tab not in allowed:
+        tab = "content"
+    cscope = "" if is_admin else " AND c.school_id=?"
+    cargs = () if is_admin else (sid,)
+    uscope = "" if is_admin else " AND u.school_id=?"
+    uargs = () if is_admin else (sid,)
+    bscope = "" if is_admin else " WHERE r.partner_id=?"
+    bargs = () if is_admin else (g.user["id"],)
     data = {
         "contents": db.execute("SELECT c.*, u.nickname, cat.name AS cat_name FROM contents c "
                                "JOIN users u ON u.id=c.user_id JOIN categories cat ON cat.id=c.cat_id "
-                               "WHERE c.audit='pending' ORDER BY c.id DESC").fetchall(),
+                               "WHERE c.audit='pending'" + cscope + " ORDER BY c.id DESC", cargs).fetchall(),
+        "open": db.execute("SELECT c.*, u.nickname, cat.name AS cat_name, s.name AS school_name"
+                           " FROM contents c JOIN users u ON u.id=c.user_id"
+                           " JOIN categories cat ON cat.id=c.cat_id"
+                           " LEFT JOIN schools s ON s.id=c.school_id"
+                           " WHERE c.status='open' AND c.audit='online'" + cscope +
+                           " ORDER BY c.id DESC LIMIT 100", cargs).fetchall(),
         "cats": db.execute("SELECT c.*, (SELECT COUNT(*) FROM contents x WHERE x.cat_id=c.id) AS cnt "
                            "FROM categories c ORDER BY (c.ctype='fixed') DESC, c.weight ASC, c.id").fetchall(),
         "partners": db.execute("SELECT p.*, u.nickname FROM partners p JOIN users u ON u.id=p.user_id "
@@ -2435,29 +2807,56 @@ def admin():
         "withdraws": db.execute("SELECT w.*, u.nickname FROM withdrawals w JOIN users u ON u.id=w.user_id "
                                 "WHERE w.status='pending' ORDER BY w.id DESC").fetchall(),
         "users": db.execute("SELECT u.*, s.name AS school_name FROM users u "
-                            "LEFT JOIN schools s ON s.id=u.school_id ORDER BY u.id").fetchall(),
+                            "LEFT JOIN schools s ON s.id=u.school_id WHERE 1=1" + uscope +
+                            " ORDER BY u.school_id, u.role DESC, u.id", uargs).fetchall(),
         "disputes": db.execute("SELECT o.*, c.title, u.nickname AS buyer FROM orders o "
                                "JOIN contents c ON c.id=o.content_id JOIN users u ON u.id=o.buyer_id "
                                "WHERE o.status IN ('refunding') ORDER BY o.id DESC").fetchall(),
         "schools": db.execute("SELECT s.*, (SELECT COUNT(*) FROM users x WHERE x.school_id=s.id) AS users,"
-                              " (SELECT COUNT(*) FROM contents c WHERE c.school_id=s.id) AS posts "
-                              "FROM schools s ORDER BY s.id").fetchall(),
+                              " (SELECT COUNT(*) FROM contents c WHERE c.school_id=s.id) AS posts,"
+                              " (SELECT COUNT(*) FROM users p WHERE p.role='partner' AND p.status='active'"
+                              "  AND p.school_id=s.id) AS partners"
+                              " FROM schools s ORDER BY s.id").fetchall(),
         "banreqs": db.execute("SELECT r.*, t.nickname AS target, p.nickname AS partner "
                               "FROM ban_requests r JOIN users t ON t.id=r.target_id "
-                              "JOIN users p ON p.id=r.partner_id ORDER BY r.id DESC LIMIT 60").fetchall(),
+                              "JOIN users p ON p.id=r.partner_id" + bscope +
+                              " ORDER BY r.id DESC LIMIT 60", bargs).fetchall(),
         "rule": {"on": get_setting("auto_audit_on", "1"),
                  "off": get_setting("auto_audit_off_forms", "")},
-        "pend_ban": db.execute("SELECT COUNT(*) c FROM ban_requests WHERE status='pending'").fetchone()["c"],
+        "pend_ban": db.execute("SELECT COUNT(*) c FROM ban_requests WHERE status='pending'" +
+                               ("" if is_admin else " AND partner_id=?") +
+                               "", () if is_admin else (g.user["id"],)).fetchone()["c"],
     }
+    # 用户管理：按身份 / 按学校 两种分组
+    by = request.args.get("by", "role")
+    if by not in ("role", "school"):
+        by = "role"
+    groups = {}
+    for u in data["users"]:
+        key = (ROLES.get(u["role"], u["role"]) if by == "role"
+               else (u["school_name"] or "未归属学校"))
+        groups.setdefault(key, []).append(u)
+    if by == "role":
+        order = ["管理员", "合伙人", "学生"]
+        ugroups = [(k, groups[k]) for k in order if k in groups]
+    else:
+        ugroups = sorted(groups.items(), key=lambda kv: (kv[0] == "未归属学校", kv[0]))
+    wscope = "" if is_admin else " WHERE u.school_id=?"
     stats = {
-        "pending": len(data["contents"]) + len(data["partners"]) + len(data["withdraws"]),
-        "users": db.execute("SELECT COUNT(*) c FROM users").fetchone()["c"],
-        "online": db.execute("SELECT COUNT(*) c FROM contents WHERE audit='online'").fetchone()["c"],
-        "gmv": db.execute("SELECT IFNULL(SUM(amount),0) s FROM orders WHERE status IN ('paid','shipped','done')").fetchone()["s"],
-        "fee": db.execute("SELECT IFNULL(SUM(fee),0) s FROM orders WHERE status='done'").fetchone()["s"],
+        "pending": len(data["contents"]) + (len(data["partners"]) + len(data["withdraws"]) if is_admin else 0),
+        "users": db.execute("SELECT COUNT(*) c FROM users u" + (" WHERE 1=1" + uscope if uscope else ""),
+                            uargs).fetchone()["c"],
+        "online": db.execute("SELECT COUNT(*) c FROM contents c WHERE c.audit='online'" + cscope,
+                             cargs).fetchone()["c"],
+        "gmv": db.execute("SELECT IFNULL(SUM(o.amount),0) s FROM orders o JOIN contents c ON c.id=o.content_id "
+                          "WHERE o.status IN ('paid','shipped','done')" + cscope, cargs).fetchone()["s"],
+        "fee": db.execute("SELECT IFNULL(SUM(o.fee),0) s FROM orders o JOIN contents c ON c.id=o.content_id "
+                          "WHERE o.status='done'" + cscope, cargs).fetchone()["s"],
     }
-    return render_template("admin.html", tab=tab, d=data, stats=stats, roles=ROLES,
-                           pay=pays.conf(db), channels=pays.channels(db), base=base_url(), wx=wx_login_conf())
+    return render_template("admin.html", tab=tab, d=data, stats=stats, roles=ROLES, by=by, ugroups=ugroups,
+                           is_admin=is_admin, my_school=(None if is_admin else current_school(g.user)),
+                           pay=pays.conf(db), channels=pays.channels(db), base=base_url(), wx=wx_login_conf(),
+                           admin_contact=get_setting("admin_contact", ""))
 
 
 @app.route("/admin/audit/<kind>/<int:oid>", methods=["POST"])
@@ -2470,8 +2869,11 @@ def admin_audit(kind, oid):
     elif kind == "partner":
         p = db.execute("SELECT * FROM partners WHERE id=?", (oid,)).fetchone()
         db.execute("UPDATE partners SET status=? WHERE id=?", ("online" if ok else "rejected", oid))
-        if ok and p:
-            db.execute("UPDATE users SET role='partner' WHERE id=? AND role='student'", (p["user_id"],))
+        if p:
+            # 第三方接入 ≠ 合伙人：只上线入口，不给任何管理权限
+            notify(p["user_id"], "notice", "第三方接入审核结果",
+                   ("已通过，「" + (p["name"] or "") + "」已上线到首页拓展功能")
+                   if ok else "未通过，可修改接口信息后重新提交", "third")
     elif kind == "withdraw":
         w = db.execute("SELECT * FROM withdrawals WHERE id=?", (oid,)).fetchone()
         if w:

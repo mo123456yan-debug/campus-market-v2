@@ -1527,11 +1527,15 @@ def admin_overview():
                                                "WHERE o.status='refunding' ORDER BY o.id DESC").fetchall()]
     if tab == "pay":
         conf = {}
+        secrets = core().SECRET_KEYS
         for k in ["pay_sandbox_on", "pay_epay_on", "pay_epay_gateway", "pay_epay_pid", "pay_epay_key",
                   "pay_epay_type", "pay_wx_on", "pay_wx_appid", "pay_wx_mchid", "pay_wx_serial",
                   "pay_wx_apiv3", "pay_wx_keypath", "pay_wx_pubkeypath", "pay_wx_notify",
                   "pay_base_url", "wx_mini_appid", "wx_mini_secret", "pay_wx_mini_appid", "wx_mini_sec_on"]:
-            conf[k] = wxmini.get_setting(db, k, "")
+            v = wxmini.get_setting(db, k, "")
+            # 密钥只在服务器：客户端只拿到"是否已配置"，永远不下发明文
+            conf[k] = "" if k in secrets else v
+        out["pay_set"] = {k: bool(wxmini.get_setting(db, k, "")) for k in secrets}
         out["pay"] = conf
     return ok(data=out)
 
@@ -1707,8 +1711,11 @@ def admin_pay_save():
         db.execute("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
     for k in texts:
         if k in d:
+            v = (d.get(k) or "").strip()
+            if k in c.SECRET_KEYS and not v:
+                continue      # 密钥留空＝保持服务器上原值不变
             db.execute("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
-                       (k, (d.get(k) or "").strip()))
+                       (k, v))
     db.commit()
     # 换 Secret 后旧 token 缓存作废
     db.execute("DELETE FROM settings WHERE k='wx_access_token'")

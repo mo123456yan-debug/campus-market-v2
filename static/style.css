@@ -383,3 +383,55 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
 .mod-act{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .mod-act input[type=text]{padding:7px 9px;font-size:12.5px;width:120px}
 .mod-act select{padding:7px 8px;font-size:12.5px;width:auto}
+
+/* 当前校园条（首页 / 我的） */
+.school-bar{display:flex;align-items:center;gap:10px;margin:10px 16px 2px;padding:10px 13px;
+  background:linear-gradient(135deg,#eef4ff,#f7faff);border:1px solid #dbe6fb;border-radius:14px}
+.school-bar .sb-ico{width:30px;height:30px;border-radius:10px;background:#2f6bff;color:#fff;
+  display:grid;place-items:center;font-weight:800;font-size:13px;flex:none}
+.school-bar .sb-main{flex:1;min-width:0}
+.school-bar .sb-main b{display:block;font-size:14px;color:var(--ink);line-height:1.4}
+.school-bar .sb-main em{display:block;font-style:normal;font-size:11.5px;color:var(--ink3);margin-top:2px}
+.school-bar .sb-go{font-size:12.5px;color:var(--pri);font-weight:700;flex:none}
+
+/* 我的校园列表 */
+.school-row{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);
+  border-radius:14px;margin:0 16px 9px;padding:12px 13px}
+.school-row.cur{border-color:#bfe3d0;background:#f4fbf7}
+.school-row .sr-main{flex:1;min-width:0}
+.school-row .sr-main b{font-size:14px;display:block}
+.school-row .sr-main em{font-style:normal;font-size:11.5px;color:var(--ink3);display:block;margin-top:3px}
+.school-row .sr-ops{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+
+/* 校园主页（预览态） */
+.school-hero{background:linear-gradient(135deg,#2f6bff,#5b8cff);color:#fff;padding:18px 16px 16px;border-radius:0 0 20px 20px}
+.school-hero .sh-top{display:flex;gap:11px;align-items:center}
+.school-hero .sh-ico{width:42px;height:42px;border-radius:13px;background:rgba(255,255,255,.22);
+  display:grid;place-items:center;font-weight:800;font-size:16px;flex:none}
+.school-hero h1{font-size:18px;margin:0;color:#fff}
+.school-hero .sh-main p{margin:3px 0 0;font-size:12px;opacity:.86}
+.school-hero .sh-preview{margin-top:12px;background:rgba(255,255,255,.16);border:1px dashed rgba(255,255,255,.5);
+  border-radius:10px;padding:7px 11px;font-size:12px}
+.school-hero .sh-ops{display:flex;gap:8px;align-items:center;margin-top:11px;flex-wrap:wrap}
+.school-hero .btn{background:#fff;color:#2f6bff;border-color:#fff}
+.school-hero .btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
+
+/* 个人主页：校园 chip + 评价 */
+.school-chips{display:flex;flex-wrap:wrap;gap:8px;padding:2px 16px 12px}
+.school-chip{background:#fff;border:1px solid #dbe6fb;color:var(--pri);border-radius:999px;
+  padding:6px 12px;font-size:12.5px;font-weight:600}
+.school-chip i{font-style:normal;opacity:.6;margin-left:2px}
+.rev-list{padding:0 16px 16px}
+.rev-item{background:#fff;border:1px solid var(--line);border-radius:13px;padding:11px 13px;margin-bottom:8px}
+.rev-item .rev-head{display:flex;gap:8px;align-items:center;font-size:13px}
+.rev-item .rev-stars{color:#f5a623;letter-spacing:1px;font-size:13px}
+.rev-item .rev-head .muted{margin-left:auto;font-size:11.5px}
+.rev-item .rev-body{font-size:13px;color:var(--ink2);margin-top:6px;line-height:1.65}
+
+/* 五星选择 */
+.stars{display:flex;gap:6px;margin-top:10px}
+.stars label{cursor:pointer}
+.stars input{display:none}
+.stars span{display:grid;place-items:center;width:42px;height:36px;border-radius:11px;
+  border:1px solid var(--line);font-weight:700;color:var(--ink3);background:#fbfcff}
+.stars input:checked + span{background:#fff6e3;border-color:#f5c46b;color:#c98600}

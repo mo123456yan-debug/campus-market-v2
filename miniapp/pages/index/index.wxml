@@ -8,6 +8,21 @@
     <view wx:for="{{cats}}" wx:key="id" class="cat {{cat==item.id?'on':''}}" data-id="{{item.id}}" bindtap="onCat">{{item.name}}</view>
   </scroll-view>
 
+  <view wx:if="{{partners.length}}" class="third">
+    <view class="third-head">
+      <text class="third-t">校内第三方服务</text>
+      <text class="muted">{{pTotal}} 家合作</text>
+    </view>
+    <scroll-view class="third-scroll" scroll-x="true">
+      <view wx:for="{{partners}}" wx:key="id" class="third-card" data-i="{{index}}" bindtap="goPartner">
+        <view class="third-ico">{{item.first}}</view>
+        <text class="third-name">{{item.name}}</text>
+        <text class="third-intro">{{item.intro}}</text>
+        <text class="third-tag">{{item.subcat}}</text>
+      </view>
+    </scroll-view>
+  </view>
+
   <view wx:for="{{notices}}" wx:key="title" class="notice">
     <text class="notice-t">公告</text>{{item.title}}：{{item.body}}
   </view>

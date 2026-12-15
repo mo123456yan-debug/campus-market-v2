@@ -1,8 +1,15 @@
 const api = require('../../utils/api')
 Page({
-  data: { username: '', password: '', mode: 'login', loading: false },
-  onLoad() {},
+  data: { username: '', password: '', mode: 'login', loading: false, schools: [], schoolIndex: -1, schoolId: 0 },
+  onLoad() {
+    api.get('/api/schools').then(r => this.setData({ schools: r.joinable || [] })).catch(() => {})
+  },
   onUser(e) { this.setData({ username: e.detail.value }) },
+  pickSchool(e) {
+    const i = Number(e.detail.value)
+    const s = this.data.schools[i]
+    this.setData({ schoolIndex: i, schoolId: s ? s.id : 0 })
+  },
   onPwd(e) { this.setData({ password: e.detail.value }) },
   switchMode() { this.setData({ mode: this.data.mode === 'login' ? 'reg' : 'login' }) },
   wxLogin() {
@@ -26,11 +33,12 @@ Page({
     })
   },
   submit() {
-    const { username, password, mode } = this.data
+    const { username, password, mode, schoolId } = this.data
     if (!username || !password) return api.toast('请填写账号和密码')
+    if (mode === 'reg' && !schoolId) return api.toast('请选择你所在学校')
     this.setData({ loading: true })
     if (mode === 'reg') {
-      api.post('/api/register', { username, password, nickname: username })
+      api.post('/api/register', { username, password, nickname: username, school_id: schoolId })
         .then(() => api.post('/api/login', { username, password }))
         .then(r => this.done(r))
         .catch(e => { this.setData({ loading: false }); api.toast(e.msg) })

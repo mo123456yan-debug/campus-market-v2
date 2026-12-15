@@ -562,6 +562,7 @@ def home():
     q = request.args.get("q", "").strip()
 
     cats = db.execute("SELECT * FROM categories WHERE status='on' AND form<>'link' "
+                      "AND (ctype='fixed' OR visible=1) "
                       "ORDER BY (ctype='fixed') DESC, weight ASC, id ASC").fetchall()
     cur = None
     sql = ("SELECT c.*, u.nickname, u.college, cat.name AS cat_name "
@@ -594,17 +595,29 @@ def home():
         data.append(d)
 
     notice = db.execute("SELECT * FROM announcements ORDER BY id DESC LIMIT 3").fetchall()
-    return render_template("home.html", items=data, cats=cats, cur=cur, q=q, notices=notice)
+    # 第三方服务：首页只放权重最高的几条，全部入口走 /third
+    partners = db.execute(
+        "SELECT id,name,subcat,intro,clicks FROM partners "
+        "WHERE status='online' ORDER BY weight ASC, clicks DESC, id DESC LIMIT 6").fetchall()
+    p_total = db.execute("SELECT COUNT(*) c FROM partners WHERE status='online'").fetchone()["c"]
+    return render_template("home.html", items=data, cats=cats, cur=cur, q=q, notices=notice,
+                           partners=partners, p_total=p_total)
 
 
 @app.route("/third")
 def third():
     db = get_db()
-    rows = db.execute("SELECT * FROM partners WHERE status='online' ORDER BY weight ASC, id DESC").fetchall()
+    rows = db.execute("SELECT * FROM partners WHERE status='online' "
+                      "ORDER BY weight ASC, clicks DESC, id DESC").fetchall()
     groups = {}
     for r in rows:
         groups.setdefault(r["subcat"] or "其他服务", []).append(r)
-    return render_template("third.html", groups=groups)
+    # 登录用户自己的入驻状态，避免“申请了却看不到任何反馈”
+    mine = None
+    if g.user:
+        mine = db.execute("SELECT * FROM partners WHERE user_id=? ORDER BY id DESC LIMIT 1",
+                          (g.user["id"],)).fetchone()
+    return render_template("third.html", groups=groups, total=len(rows), mine=mine)
 
 
 @app.route("/third/<int:pid>/go")
@@ -613,9 +626,14 @@ def third_go(pid):
     p = db.execute("SELECT * FROM partners WHERE id=? AND status='online'", (pid,)).fetchone()
     if not p:
         abort(404)
+    url = (p["url"] or "").strip()
+    # 只放行 http/https，挡掉 javascript: data: 之类的地址
+    if not url.lower().startswith(("http://", "https://")):
+        flash("该服务暂未配置有效链接", "error")
+        return redirect(url_for("third"))
     db.execute("UPDATE partners SET clicks=clicks+1 WHERE id=?", (pid,))
     db.commit()
-    return redirect(p["url"])
+    return redirect(url)
 
 
 # ============ 认证 ============

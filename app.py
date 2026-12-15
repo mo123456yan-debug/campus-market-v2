@@ -349,10 +349,16 @@ def migrate(conn):
                   ("ban_reason", "TEXT DEFAULT ''")],
         "contents": [("bumped_at", "TEXT DEFAULT ''"),
                      ("school_id", "INTEGER NOT NULL DEFAULT 0"),
-                     ("del_reason", "TEXT DEFAULT ''")],
+                     ("del_reason", "TEXT DEFAULT ''"),
+                     ("weight", "INTEGER NOT NULL DEFAULT 100"),
+                     ("visible", "INTEGER NOT NULL DEFAULT 1")],
         "help_req": [("amount_total", "REAL NOT NULL DEFAULT 0"),
                      ("settled", "REAL NOT NULL DEFAULT 0")],
-        "partners": [("school_id", "INTEGER NOT NULL DEFAULT 0")],
+        "partners": [("school_id", "INTEGER NOT NULL DEFAULT 0"),
+                     ("visible", "INTEGER NOT NULL DEFAULT 1"),
+                     ("intro", "TEXT DEFAULT ''"),
+                     ("subcat", "TEXT DEFAULT ''"),
+                     ("url", "TEXT DEFAULT ''")],
         "messages": [("card", "TEXT DEFAULT ''")],
     }
     for table, items in add.items():
@@ -899,14 +905,14 @@ def home():
     cat = request.args.get("cat", "")
     q = request.args.get("q", "").strip()
 
-    cats = db.execute("SELECT * FROM categories WHERE status='on' AND form<>'link' "
-                      "AND (ctype='fixed' OR visible=1) "
-                      "ORDER BY (ctype='fixed') DESC, weight ASC, id ASC").fetchall()
+    # 分类不再有「固定/运营」之分：全部可排序、可隐藏、可上下架，完全按后台权重展示
+    cats = db.execute("SELECT * FROM categories WHERE status='on' AND visible=1 AND form<>'link' "
+                      "ORDER BY weight ASC, id ASC").fetchall()
     cur = None
     sql = ("SELECT c.*, u.nickname, u.college, u.avatar, cat.name AS cat_name "
            "FROM contents c JOIN users u ON u.id=c.user_id "
            "JOIN categories cat ON cat.id=c.cat_id "
-           "WHERE c.audit='online' AND c.status='open'")
+           "WHERE c.audit='online' AND c.status='open' AND IFNULL(c.visible,1)=1 ")
     params = []
     if cat:
         cur = db.execute("SELECT * FROM categories WHERE id=?", (cat,)).fetchone()
@@ -916,7 +922,8 @@ def home():
     if q:
         sql += " AND (c.title LIKE ? OR c.body LIKE ?)"
         params += [f"%{q}%", f"%{q}%"]
-    sql += " ORDER BY COALESCE(NULLIF(c.bumped_at,''), c.created_at) DESC, c.id DESC LIMIT 60"
+    sql += (" ORDER BY IFNULL(c.weight,100) ASC,"
+            " COALESCE(NULLIF(c.bumped_at,''), c.created_at) DESC, c.id DESC LIMIT 60")
     items = db.execute(sql, params).fetchall()
 
     data = []
@@ -936,8 +943,8 @@ def home():
     # 第三方服务：首页只放权重最高的几条，全部入口走 /third
     partners = db.execute(
         "SELECT id,name,subcat,intro,clicks FROM partners "
-        "WHERE status='online' ORDER BY weight ASC, clicks DESC, id DESC LIMIT 6").fetchall()
-    p_total = db.execute("SELECT COUNT(*) c FROM partners WHERE status='online'").fetchone()["c"]
+        "WHERE status='online' AND IFNULL(visible,1)=1 ORDER BY weight ASC, clicks DESC, id DESC LIMIT 6").fetchall()
+    p_total = db.execute("SELECT COUNT(*) c FROM partners WHERE status='online' AND IFNULL(visible,1)=1").fetchone()["c"]
     myschool = current_school(g.user) if g.user else None
     n_joined = db.execute("SELECT COUNT(*) c FROM user_schools WHERE user_id=?",
                           (g.user["id"],)).fetchone()["c"] if g.user else 0
@@ -949,7 +956,7 @@ def home():
 def third():
     db = get_db()
     # 取消分类：完全按后端管理员设定的顺序（weight 越小越靠前，同权重按上线时间）展示
-    items = db.execute("SELECT * FROM partners WHERE status='online' "
+    items = db.execute("SELECT * FROM partners WHERE status='online' AND IFNULL(visible,1)=1 "
                        "ORDER BY weight ASC, id ASC").fetchall()
     # 登录用户自己的入驻状态，避免“申请了却看不到任何反馈”
     mine = None
@@ -1253,7 +1260,7 @@ def wechat_demo():
 def publish():
     cats = get_db().execute(
         "SELECT * FROM categories WHERE status='on' AND visible=1 AND form<>'link' "
-        "ORDER BY (ctype='fixed') DESC, weight ASC, id ASC").fetchall()
+        "ORDER BY weight ASC, id ASC").fetchall()
     return render_template("publish.html", cats=cats)
 
 
@@ -2516,8 +2523,9 @@ def school_home(sid):
         abort(404)
     items = db.execute(
         "SELECT c.*, u.nickname, u.avatar FROM contents c JOIN users u ON u.id=c.user_id "
-        "WHERE c.school_id=? AND c.audit='online' AND c.status='open' "
-        "ORDER BY COALESCE(NULLIF(c.bumped_at,''), c.created_at) DESC, c.id DESC LIMIT 60",
+        "WHERE c.school_id=? AND c.audit='online' AND c.status='open' AND IFNULL(c.visible,1)=1 "
+        "ORDER BY IFNULL(c.weight,100) ASC,"
+        " COALESCE(NULLIF(c.bumped_at,''), c.created_at) DESC, c.id DESC LIMIT 60",
         (sid,)).fetchall()
     data = []
     for it in items:
@@ -2642,7 +2650,7 @@ def user_profile(uid):
         abort(404)
     rows = db.execute("SELECT c.*, cat.name AS cat_name FROM contents c "
                       "JOIN categories cat ON cat.id=c.cat_id "
-                      "WHERE c.user_id=? AND c.audit='online' AND c.status='open' "
+                      "WHERE c.user_id=? AND c.audit='online' AND c.status='open' AND IFNULL(c.visible,1)=1 "
                       "ORDER BY c.id DESC LIMIT 60", (uid,)).fetchall()
     items = []
     for r in rows:
@@ -2906,7 +2914,7 @@ def admin():
     tab = request.args.get("tab") or ("audit" if is_admin else "content")
     allowed = ({"audit", "content", "schools", "users", "banreq", "rule", "cats",
                 "partners", "withdraw", "dispute", "notice", "pay"} if is_admin
-               else {"audit", "content", "users", "banreq", "rule"})
+               else {"audit", "content", "users", "banreq", "rule", "partners"})
     if tab not in allowed:
         tab = "content"
     cscope = "" if is_admin else " AND c.school_id=?"
@@ -2915,22 +2923,33 @@ def admin():
     uargs = () if is_admin else (sid,)
     bscope = "" if is_admin else " WHERE r.partner_id=?"
     bargs = () if is_admin else (g.user["id"],)
+    # 第三方接入：管理员看全站全部学校，合伙人只看自己归属学校
+    pscope = "" if is_admin else " AND IFNULL(p.school_id,0)=?"
+    pargs = () if is_admin else (sid,)
     data = {
         "contents": db.execute("SELECT c.*, u.nickname, cat.name AS cat_name FROM contents c "
                                "JOIN users u ON u.id=c.user_id JOIN categories cat ON cat.id=c.cat_id "
                                "WHERE c.audit='pending'" + cscope + " ORDER BY c.id DESC", cargs).fetchall(),
+        # 内容管理：不再只列「在线且开放」，隐藏/已下架的内容也要能在这里重新显示与上架
         "open": db.execute("SELECT c.*, u.nickname, cat.name AS cat_name, s.name AS school_name"
                            " FROM contents c JOIN users u ON u.id=c.user_id"
                            " JOIN categories cat ON cat.id=c.cat_id"
                            " LEFT JOIN schools s ON s.id=c.school_id"
-                           " WHERE c.status='open' AND c.audit='online'" + cscope +
-                           " ORDER BY c.id DESC LIMIT 100", cargs).fetchall(),
+                           " WHERE c.audit='online' AND IFNULL(c.status,'open')<>'deleted'" + cscope +
+                           " ORDER BY IFNULL(c.weight,100) ASC, c.id DESC LIMIT 100", cargs).fetchall(),
+        # 分类：不分固定/运营，全部按后台权重排
         "cats": db.execute("SELECT c.*, (SELECT COUNT(*) FROM contents x WHERE x.cat_id=c.id) AS cnt "
-                           "FROM categories c ORDER BY (c.ctype='fixed') DESC, c.weight ASC, c.id").fetchall(),
-        "partners": db.execute("SELECT p.*, u.nickname FROM partners p JOIN users u ON u.id=p.user_id "
-                               "WHERE p.status='pending' ORDER BY p.id DESC").fetchall(),
-        "partners_online": db.execute("SELECT p.*, u.nickname FROM partners p JOIN users u ON u.id=p.user_id "
-                                      "WHERE p.status='online' ORDER BY p.weight ASC, p.id ASC").fetchall(),
+                           "FROM categories c ORDER BY c.weight ASC, c.id ASC").fetchall(),
+        "partners": db.execute("SELECT p.*, u.nickname, s.name AS school_name FROM partners p"
+                               " JOIN users u ON u.id=p.user_id"
+                               " LEFT JOIN schools s ON s.id=p.school_id"
+                               " WHERE p.status='pending'" + pscope + " ORDER BY p.id DESC",
+                               pargs).fetchall(),
+        "partners_online": db.execute("SELECT p.*, u.nickname, s.name AS school_name FROM partners p"
+                                      " JOIN users u ON u.id=p.user_id"
+                                      " LEFT JOIN schools s ON s.id=p.school_id"
+                                      " WHERE p.status<>'pending' AND p.status<>'rejected'" + pscope +
+                                      " ORDER BY p.weight ASC, p.id ASC", pargs).fetchall(),
         "withdraws": db.execute("SELECT w.*, u.nickname FROM withdrawals w JOIN users u ON u.id=w.user_id "
                                 "WHERE w.status='pending' ORDER BY w.id DESC").fetchall(),
         "users": db.execute("SELECT u.*, s.name AS school_name FROM users u "
@@ -2973,7 +2992,8 @@ def admin():
         "pending": len(data["contents"]) + (len(data["partners"]) + len(data["withdraws"]) if is_admin else 0),
         "users": db.execute("SELECT COUNT(*) c FROM users u" + (" WHERE 1=1" + uscope if uscope else ""),
                             uargs).fetchone()["c"],
-        "online": db.execute("SELECT COUNT(*) c FROM contents c WHERE c.audit='online'" + cscope,
+        "online": db.execute("SELECT COUNT(*) c FROM contents c WHERE c.audit='online'"
+                             " AND c.status='open' AND IFNULL(c.visible,1)=1" + cscope,
                              cargs).fetchone()["c"],
         "gmv": db.execute("SELECT IFNULL(SUM(o.amount),0) s FROM orders o JOIN contents c ON c.id=o.content_id "
                           "WHERE o.status IN ('paid','shipped','done')" + cscope, cargs).fetchone()["s"],
@@ -3021,16 +3041,22 @@ def admin_audit(kind, oid):
 
 
 @app.route("/admin/partner/<int:pid>/move", methods=["POST"])
-@admin_required
+@mod_required
 def admin_partner_move(pid):
     """拓展功能排序：上移/下移，直接体现在 /third 的展示顺序（不再有分类）。"""
     db = get_db()
+    p = db.execute("SELECT * FROM partners WHERE id=?", (pid,)).fetchone()
+    if not p:
+        abort(404)
+    _guard_school(p["school_id"])          # 合伙人只能动本校的接入
     direction = request.form.get("dir", "up")
-    rows = db.execute("SELECT id FROM partners WHERE status='online' "
-                      "ORDER BY weight ASC, id ASC").fetchall()
+    scope = "" if g.user["role"] == "admin" else " AND IFNULL(school_id,0)=?"
+    args = () if g.user["role"] == "admin" else (g.user["school_id"] or 0,)
+    rows = db.execute("SELECT id FROM partners WHERE status<>'pending' AND status<>'rejected'"
+                      + scope + " ORDER BY weight ASC, id ASC", args).fetchall()
     ids = [r["id"] for r in rows]
     if pid not in ids:
-        flash("该服务不在线，无需排序", "error")
+        flash("该接入还没上架，先上架再排序", "error")
         return redirect(url_for("admin", tab="partners"))
     i = ids.index(pid)
     j = i - 1 if direction == "up" else i + 1
@@ -3039,16 +3065,99 @@ def admin_partner_move(pid):
         return redirect(url_for("admin", tab="partners"))
     ids[i], ids[j] = ids[j], ids[i]
     # 重新编号 weight=10,20,30… 保证顺序稳定可复现
-    for n, sid_ in enumerate(ids, start=1):
-        db.execute("UPDATE partners SET weight=? WHERE id=?", (n * 10, sid_))
+    for n, pid_ in enumerate(ids, start=1):
+        db.execute("UPDATE partners SET weight=? WHERE id=?", (n * 10, pid_))
     db.commit()
     flash("顺序已更新", "ok")
+    return redirect(url_for("admin", tab="partners"))
+
+
+@app.route("/admin/partner/<int:pid>/save", methods=["POST"])
+@mod_required
+def admin_partner_save(pid):
+    """第三方接入编辑：名称/子类/简介/地址/权重/学校归属/显示/上下架，一次全给。"""
+    db = get_db()
+    p = db.execute("SELECT * FROM partners WHERE id=?", (pid,)).fetchone()
+    if not p:
+        abort(404)
+    _guard_school(p["school_id"])
+    f = request.form
+    name = (f.get("name") or "").strip()[:40] or p["name"]
+    subcat = (f.get("subcat") or "").strip()[:20]
+    intro = (f.get("intro") or "").strip()[:200]
+    url = (f.get("url") or "").strip()[:300]
+    visible = 1 if f.get("visible") else 0
+    status = f.get("status") if f.get("status") in ("online", "off") else p["status"]
+    if status == "pending":
+        status = p["status"]
+    try:
+        weight = int(f.get("weight") or p["weight"] or 100)
+    except ValueError:
+        weight = 100
+    school_id = p["school_id"]
+    if g.user["role"] == "admin" and f.get("school_id") not in (None, ""):
+        try:
+            school_id = int(f.get("school_id") or 0)
+        except ValueError:
+            school_id = p["school_id"]
+    db.execute("UPDATE partners SET name=?, subcat=?, intro=?, url=?, weight=?, visible=?,"
+               " status=?, school_id=? WHERE id=?",
+               (name, subcat, intro, url, weight, visible, status, school_id, pid))
+    db.commit()
+    flash("接入信息已保存", "ok")
+    return redirect(url_for("admin", tab="partners"))
+
+
+@app.route("/admin/partner/<int:pid>/<action>", methods=["POST"])
+@mod_required
+def admin_partner_action(pid, action):
+    """第三方接入开关：隐藏/显示、上架/下架。"""
+    db = get_db()
+    p = db.execute("SELECT * FROM partners WHERE id=?", (pid,)).fetchone()
+    if not p:
+        abort(404)
+    _guard_school(p["school_id"])
+    if action == "hide":
+        db.execute("UPDATE partners SET visible=0 WHERE id=?", (pid,))
+    elif action == "show":
+        db.execute("UPDATE partners SET visible=1 WHERE id=?", (pid,))
+    elif action == "on":
+        db.execute("UPDATE partners SET status='online' WHERE id=?", (pid,))
+    elif action == "off":
+        db.execute("UPDATE partners SET status='off' WHERE id=?", (pid,))
+    else:
+        abort(404)
+    db.commit()
+    flash("已更新", "ok")
+    return redirect(url_for("admin", tab="partners"))
+
+
+@app.route("/admin/partners/batch", methods=["POST"])
+@mod_required
+def admin_partners_batch():
+    """一键：管理员作用于全部学校，合伙人只作用于自己归属学校。"""
+    db = get_db()
+    action = request.form.get("action", "")
+    scope = "" if g.user["role"] == "admin" else " AND IFNULL(school_id,0)=?"
+    args = [] if g.user["role"] == "admin" else [g.user["school_id"] or 0]
+    sql = {"on_all": "UPDATE partners SET status='online' WHERE status<>'pending' AND status<>'rejected'",
+           "off_all": "UPDATE partners SET status='off' WHERE status<>'pending' AND status<>'rejected'",
+           "show_all": "UPDATE partners SET visible=1 WHERE 1=1",
+           "hide_all": "UPDATE partners SET visible=0 WHERE 1=1"}.get(action)
+    if not sql:
+        abort(400)
+    # 待审核/已驳回的不参与批量上下架，避免绕过审核
+    db.execute(sql + scope, tuple(args))
+    db.commit()
+    where = "全站" if g.user["role"] == "admin" else "本校"
+    flash(f"已按「{where}」批量更新第三方接入", "ok")
     return redirect(url_for("admin", tab="partners"))
 
 
 @app.route("/admin/cat/save", methods=["POST"])
 @admin_required
 def admin_cat_save():
+    """分类：不再有固定项，全部可改名/改形态/改权重的排序值"""
     db = get_db()
     cid = request.form.get("id", "")
     name = request.form.get("name", "").strip()
@@ -3060,7 +3169,7 @@ def admin_cat_save():
     except ValueError:
         weight = 100
     if cid:
-        db.execute("UPDATE categories SET name=?, form=?, weight=?, visible=? WHERE id=? AND ctype='ops'",
+        db.execute("UPDATE categories SET name=?, form=?, weight=?, visible=? WHERE id=?",
                    (name, form, weight, visible, int(cid)))
     elif name:
         db.execute("INSERT INTO categories (name,ctype,form,weight,visible,status,created_at)"
@@ -3073,16 +3182,62 @@ def admin_cat_save():
 @app.route("/admin/cat/<int:cid>/<action>", methods=["POST"])
 @admin_required
 def admin_cat_action(cid, action):
+    """分类开关：隐藏/显示、下架/上架、上移/下移（排序）"""
     db = get_db()
-    if action == "archive":
-        db.execute("UPDATE categories SET status='archived', visible=0 WHERE id=? AND ctype='ops'", (cid,))
-    elif action == "restore":
+    c = db.execute("SELECT * FROM categories WHERE id=?", (cid,)).fetchone()
+    if not c:
+        abort(404)
+    if action in ("up", "down"):
+        ids = [r["id"] for r in db.execute(
+            "SELECT id FROM categories ORDER BY weight ASC, id ASC").fetchall()]
+        i = ids.index(cid)
+        j = i - 1 if action == "up" else i + 1
+        if j < 0 or j >= len(ids):
+            flash("已经到头了", "error")
+            return redirect(url_for("admin", tab="cats"))
+        ids[i], ids[j] = ids[j], ids[i]
+        for n, cid_ in enumerate(ids, start=1):
+            db.execute("UPDATE categories SET weight=? WHERE id=?", (n * 10, cid_))
+    elif action == "archive":          # 下架
+        db.execute("UPDATE categories SET status='archived' WHERE id=?", (cid,))
+    elif action == "restore":          # 上架
         db.execute("UPDATE categories SET status='on' WHERE id=?", (cid,))
-    elif action == "toggle":
+    elif action == "toggle":           # 隐藏 / 显示
         db.execute("UPDATE categories SET visible = 1 - visible WHERE id=?", (cid,))
+    else:
+        abort(404)
     db.commit()
     flash("已更新", "ok")
     return redirect(url_for("admin", tab="cats"))
+
+
+@app.route("/admin/content/<int:cid>/<action>", methods=["POST"])
+@mod_required
+def admin_content_action(cid, action):
+    """内容管理：隐藏/显示、下架/上架、置顶/取消置顶（管理员全站，合伙人本校）"""
+    db = get_db()
+    c = db.execute("SELECT * FROM contents WHERE id=?", (cid,)).fetchone()
+    if not c:
+        abort(404)
+    _guard_school(c["school_id"])
+    if action == "hide":
+        db.execute("UPDATE contents SET visible=0 WHERE id=?", (cid,))
+    elif action == "show":
+        db.execute("UPDATE contents SET visible=1 WHERE id=?", (cid,))
+    elif action == "off":              # 下架：不删除，历史仍可打开
+        db.execute("UPDATE contents SET status='closed' WHERE id=?", (cid,))
+    elif action == "on":               # 上架
+        db.execute("UPDATE contents SET status='open' WHERE id=?", (cid,))
+    elif action == "top":              # 置顶：权重压到当前最小值之前
+        mn = db.execute("SELECT IFNULL(MIN(weight),100) m FROM contents").fetchone()["m"]
+        db.execute("UPDATE contents SET weight=? WHERE id=?", (int(mn) - 10, cid))
+    elif action == "untop":
+        db.execute("UPDATE contents SET weight=100 WHERE id=?", (cid,))
+    else:
+        abort(404)
+    db.commit()
+    flash("已更新", "ok")
+    return redirect(url_for("admin", tab="content"))
 
 
 @app.route("/admin/user/<int:uid>/toggle", methods=["POST"])

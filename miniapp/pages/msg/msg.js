@@ -5,6 +5,7 @@ const HELP_ST = { working: '履约中', submitted: '待确认', done: '已结算
 Page({
   data: { orders: [], helps: [], offers: [], deals: [], others: [], open: false, logged: false, st: {} },
   onShow() {
+    if (this.getTabBar && this.getTabBar()) this.getTabBar().setSelected(4)
     const logged = !!getApp().globalData.token
     this.setData({ logged })
     if (logged) this.load()

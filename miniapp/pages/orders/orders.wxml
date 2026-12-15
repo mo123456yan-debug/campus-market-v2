@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view class="tabs">
     <view class="tab {{role=='buy'?'on':''}}" data-r="buy" bindtap="setRole">我买到的</view>
     <view class="tab {{role=='sell'?'on':''}}" data-r="sell" bindtap="setRole">我卖出的</view>

@@ -1,4 +1,4 @@
-<view class="wrap" wx:if="{{d}}">
+<view class="wrap fs-{{fsLevel}}" wx:if="{{d}}">
   <view class="card">
     <view class="row">
       <text class="tag">{{formCn}}</text>

@@ -1,5 +1,7 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 Page({
+  behaviors: [fontBehavior],
   data: { sid: 0, school: {}, items: [], stat: {}, joined: false, preview: true, loading: true },
   onLoad(q) {
     this.setData({ sid: Number(q.id || 0) })

@@ -29,8 +29,8 @@ const PAY_FIELDS = [
 Page({
   behaviors: [fontBehavior],
   data: {
-    tab: 'audit', stats: {}, contents: [], cats: [], users: [], withdraws: [],
-    partners: [], disputes: [], pay: {}, flags: PAY_FLAGS, fields: PAY_FIELDS,
+    tab: 'audit', stats: {}, contents: [], contentItems: [], cats: [], users: [], withdraws: [],
+    partners: [], partnerAll: [], disputes: [], pay: {}, flags: PAY_FLAGS, fields: PAY_FIELDS,
     catForm: { name: '', form: 'post', weight: 100, visible: 1 },
     notice: { title: '', body: '' }
   },
@@ -38,13 +38,21 @@ Page({
   onShow() { this.load() },
   onPullDownRefresh() { this.load(() => wx.stopPullDownRefresh()) },
   load(done) {
-    api.get('/api/admin/overview', { tab: this.data.tab }).then(r => {
-      const d = r.data
+    const tab = this.data.tab
+    api.get('/api/admin/overview', { tab: tab }).then(r => {
+      const d = r.data || {}
       const patch = { stats: d.stats || {} }
-      ;['contents', 'cats', 'users', 'withdraws', 'partners', 'disputes', 'pay'].forEach(k => {
-        if (d[k]) patch[k] = d[k]
-      })
+      if (d.contents) patch.contents = d.contents
+      if (d.items) patch.contentItems = d.items
+      if (d.cats) patch.cats = d.cats
       if (d.users) patch.users = d.users.map(x => ({ ...x, st: ST[x.status] || x.status }))
+      if (d.withdraws) patch.withdraws = d.withdraws
+      if (d.partners) {
+        if (tab === 'partner_all') patch.partnerAll = d.partners
+        else patch.partners = d.partners
+      }
+      if (d.disputes) patch.disputes = d.disputes
+      if (d.pay) patch.pay = d.pay
       this.setData(patch)
     }).catch(e => api.toast(e.msg)).then(() => done && done())
   },
@@ -82,6 +90,36 @@ Page({
     const { id, a } = e.currentTarget.dataset
     api.post('/api/admin/cat/' + id + '/' + a).then(() => { api.toast('已更新'); this.load() })
       .catch(err => api.toast(err.msg))
+  },
+
+  // 内容管理：隐藏/显示、下架/上架、置顶/取消置顶
+  contentAction(e) {
+    const { id, a } = e.currentTarget.dataset
+    api.post('/api/admin/content/' + id + '/' + a).then(() => { api.toast('已更新'); this.load() })
+      .catch(err => api.toast(err.msg))
+  },
+
+  // 第三方接入管理：隐藏/显示、下架/上架、上移/下移、一键
+  partnerAction(e) {
+    const { id, a } = e.currentTarget.dataset
+    api.post('/api/admin/partner/' + id + '/' + a).then(() => { api.toast('已更新'); this.load() })
+      .catch(err => api.toast(err.msg))
+  },
+  partnersBatch(e) {
+    const a = e.currentTarget.dataset.a
+    const label = { on_all: '全部上架', off_all: '全部下架', show_all: '全部显示', hide_all: '全部隐藏' }[a] || ''
+    const role = (getApp().globalData.user || {}).role
+    wx.showModal({
+      title: '确认批量操作',
+      content: '将对' + (role === 'admin' ? '全站' : '本校') + '第三方接入执行「' + label + '」，待审核与已驳回的不受影响。',
+      success: (res) => {
+        if (!res.confirm) return
+        api.post('/api/admin/partners/batch', { action: a }).then(() => {
+          api.toast('已' + label)
+          this.load()
+        }).catch(err => api.toast(err.msg))
+      }
+    })
   },
 
   // 用户

@@ -10,7 +10,7 @@
 {% endif %}
 
 <form action="{{ url_for('home') }}" method="get" style="padding:12px 16px 0">
-  <input type="text" name="q" value="{{ q }}" placeholder="搜闲置、求助、失物…" style="height:40px">
+  <input type="text" name="q" value="{{ q }}" placeholder="搜闲置、求助、代取…" style="height:40px">
 </form>
 
 <div class="cats">
@@ -18,55 +18,51 @@
   {% for c in cats %}
   <a class="chip {{ 'on' if cur and cur['id'] == c['id'] }}" href="{{ url_for('home', cat=c['id']) }}">{{ c['name'] }}</a>
   {% endfor %}
-  <a class="chip ext" href="{{ url_for('third') }}">第三方服务</a>
 </div>
 
-{% if partners %}
-<div class="wrap" style="padding:14px 16px 0">
-  <div style="display:flex;align-items:center;gap:8px">
-    <b style="font-size:13.5px;color:var(--ink2)">校内第三方服务</b>
-    <span class="muted" style="font-size:12px">{{ p_total }} 家合作</span>
-    <span style="flex:1"></span>
-    <a class="muted" style="font-size:12.5px" href="{{ url_for('third') }}">全部</a>
-  </div>
-  <div class="third-row">
-    {% for p in partners %}
-    <a class="card third-card" href="{{ url_for('third_go', pid=p['id']) }}" rel="noopener">
-      <div class="third-ico">{{ p['name'][:1] }}</div>
-      <b class="third-name">{{ p['name'] }}</b>
-      {% if p['intro'] %}<p class="muted third-intro">{{ p['intro']|excerpt(34) }}</p>{% endif %}
-      <div class="third-foot">
-        <span class="tag">{{ p['subcat'] or '服务' }}</span>
-        <span class="muted third-clicks">{{ p['clicks'] }} 次</span>
-      </div>
-    </a>
-    {% endfor %}
-  </div>
-</div>
-{% endif %}
+<a class="ext-banner" href="{{ url_for('third') }}">
+  <span class="eb-ico">拓</span>
+  <span class="eb-txt">
+    <b>拓展功能 · 校内第三方服务</b>
+    <em>{{ p_total }} 家入驻 · 打印、洗衣、跑腿、维修一站直达</em>
+  </span>
+  <span class="eb-go">进入 ›</span>
+</a>
 
 <div class="feed">
 {% for it in items %}
-  <a class="pcard" href="{{ url_for('content_detail', cid=it['id']) }}">
-    {% if it['cover'] %}
-      <img class="pc-img" src="{{ url_for('static', filename='uploads/' + it['cover']) }}" alt="">
-    {% endif %}
-    <div class="pc-body">{{ it['body']|excerpt(96) if it['body'] else it['title'] }}</div>
-    <div class="pc-foot">
-      <span class="tag {{ 'mint' if it['form']=='help' else ('pri' if it['form']=='trade' else '') }}">{{ it['cat_name'] }}</span>
-      <span class="pc-user">{{ it['nickname'] }}</span>
-      <span class="pc-time">{{ (it['bumped_at'] or it['created_at'])[5:16] }}</span>
-      <span class="pc-right">
-        {% if it['form'] == 'trade' %}
-          <b class="price"><small>¥</small>{{ '%.2f'|format(it['price']) }}</b>
-        {% elif it['form'] == 'help' %}
-          {% if it['reward'] and it['reward'] > 0 %}<b class="reward">悬赏 ¥{{ '%.2f'|format(it['reward']) }}</b>
-          {% else %}<span class="tag">互助</span>{% endif %}
+  <div class="pcard">
+    <div class="pc-head">
+      <a href="{{ url_for('user_profile', uid=it['user_id']) }}">
+        {% if it['avatar'] %}
+          <img class="ava" src="{{ it['avatar']|avatar_url }}" alt="">
+        {% else %}
+          <i class="ava ava-txt">{{ it['nickname']|initial }}</i>
         {% endif %}
-        <span class="pc-views">{{ it['views'] }} 浏览</span>
-      </span>
+      </a>
+      <a class="pc-nick" href="{{ url_for('user_profile', uid=it['user_id']) }}">{{ it['nickname'] }}</a>
+      <span class="sp"></span>
+      <span class="pc-time">{{ (it['bumped_at'] or it['created_at'])[5:16] }}</span>
     </div>
-  </a>
+    <a href="{{ url_for('content_detail', cid=it['id']) }}" style="display:block">
+      {% if it['cover'] %}
+        <img class="pc-img" src="{{ url_for('static', filename='uploads/' + it['cover']) }}" alt="">
+      {% endif %}
+      <div class="pc-body">{{ it['body']|excerpt(96) if it['body'] else it['title'] }}</div>
+      <div class="pc-foot">
+        <span class="tag {{ 'mint' if it['form']=='help' else ('pri' if it['form']=='trade' else '') }}">{{ it['cat_name'] }}</span>
+        <span class="pc-right">
+          {% if it['form'] == 'trade' %}
+            <b class="price"><small>¥</small>{{ '%.2f'|format(it['price']) }}</b>
+          {% elif it['form'] == 'help' %}
+            {% if it['reward'] and it['reward'] > 0 %}<b class="reward">单人 ¥{{ '%.2f'|format(it['reward']) }}</b>
+            {% else %}<span class="tag">互助</span>{% endif %}
+          {% endif %}
+          <span class="pc-views">{{ it['views'] }} 浏览</span>
+        </span>
+      </div>
+    </a>
+  </div>
 {% else %}
   <div class="empty"><div class="em">空</div>还没有内容，换个分类看看</div>
 {% endfor %}

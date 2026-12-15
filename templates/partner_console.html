@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}校园治理台 · 校园集市{% endblock %}
+{% block content %}
+
+<div class="wrap">
+  <h1 class="h1">校园治理台</h1>
+  <p class="muted" style="margin:0 0 14px">
+    {{ '管理员视角：可管理全站' if is_admin else '合伙人视角：仅能管理「' + school + '」' }}
+    · 删帖、禁言立即生效；封禁账号需提交申请，由管理员终审
+  </p>
+
+  <div class="tabs">
+    <a class="on" href="#posts">本校内容</a>
+    <a href="#users">本校用户</a>
+    <a href="#reqs">我的封禁申请</a>
+  </div>
+
+  <div class="sec-h" id="posts">本校内容 {{ cats|length }}</div>
+  {% for c in cats %}
+  <div class="mod-row">
+    <div class="mod-main">
+      <a href="{{ url_for('content_detail', cid=c['id']) }}" style="font-weight:600">{{ c['title']|excerpt(24) }}</a>
+      <div class="muted" style="font-size:12px">{{ c['cat_name'] }} · {{ c['nickname'] }} · {{ c['created_at'][5:16] }}
+        {% if c['audit'] != 'online' %} · 待审核{% endif %}</div>
+    </div>
+    <form method="post" action="{{ url_for('mod_content_remove', cid=c['id']) }}" class="mod-act"
+          onsubmit="return confirm('确认删除这条内容？托管中的悬赏会退回发布者')">
+      <input type="text" name="reason" placeholder="删除原因（选填）">
+      <button class="btn ghost sm" type="submit">删除</button>
+    </form>
+  </div>
+  {% else %}<div class="empty"><div class="em">空</div>本校暂无内容</div>{% endfor %}
+
+  <div class="sec-h" id="users">本校用户 {{ users|length }}</div>
+  {% for u in users %}
+  <div class="mod-row">
+    <div class="mod-main">
+      <a href="{{ url_for('user_profile', uid=u['id']) }}" style="font-weight:600">{{ u['nickname'] }}</a>
+      <div class="muted" style="font-size:12px">
+        {{ roles.get(u['role'], u['role']) }}
+        {% if u['muted_until'] and u['muted_until'] > now_str %} · 禁言至 {{ u['muted_until'][5:16] }}{% endif %}
+        {% if u['status'] == 'banned' %} · 已封禁{% endif %}
+      </div>
+    </div>
+    <div class="mod-act">
+      <form method="post" action="{{ url_for('mod_user_mute', uid=u['id']) }}" style="display:flex;gap:6px">
+        <select name="hours">
+          <option value="1">1 小时</option>
+          <option value="24" selected>1 天</option>
+          <option value="168">7 天</option>
+          <option value="720">30 天</option>
+        </select>
+        <button class="btn ghost sm" type="submit">禁言</button>
+      </form>
+      {% if u['muted_until'] and u['muted_until'] > now_str %}
+      <form method="post" action="{{ url_for('mod_user_unmute', uid=u['id']) }}">
+        <button class="btn ghost sm" type="submit">解禁</button></form>
+      {% endif %}
+      {% if not is_admin and u['role'] != 'admin' %}
+      <form method="post" action="{{ url_for('mod_ban_request', uid=u['id']) }}" style="display:flex;gap:6px">
+        <input type="text" name="reason" placeholder="封禁理由">
+        <button class="btn ghost sm" type="submit">申请封禁</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% else %}<div class="empty"><div class="em">空</div>暂无用户</div>{% endfor %}
+
+  <div class="sec-h" id="reqs">我的封禁申请</div>
+  {% for r in reqs %}
+  <div class="mod-row">
+    <div class="mod-main">
+      <b>{{ r['target'] }}</b>
+      <div class="muted" style="font-size:12px">{{ r['reason'] or '未填理由' }} · {{ r['created_at'][5:16] }}</div>
+    </div>
+    <span class="tag {{ 'mint' if r['status']=='approved' else '' }}">
+      {{ {'pending':'待管理员审核','approved':'已通过','rejected':'已驳回'}[r['status']] }}</span>
+  </div>
+  {% else %}<div class="muted" style="padding:4px 16px 20px">还没有提交过申请</div>{% endfor %}
+</div>
+{% endblock %}

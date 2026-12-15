@@ -1,13 +1,31 @@
+/**
+ * 首页：分类、搜索、第三方服务、内容流。注意 - 不要在这里做鉴权跳转，游客也能看首页。
+ */
 const api = require('../../utils/api')
 Page({
-  data: { cats: [], cat: 0, q: '', items: [], notices: [], loading: false, logged: false },
+  data: { cats: [], cat: 0, q: '', items: [], notices: [], partners: [], pTotal: 0, loading: false, logged: false },
   onLoad() {
     this.setData({ logged: !!getApp().globalData.token })
     api.get('/api/cats').then(r => this.setData({ cats: r.items })).catch(() => {})
+    this.loadPartners()
     this.load()
   },
   onShow() { this.setData({ logged: !!getApp().globalData.token }) },
-  onPullDownRefresh() { this.load(() => wx.stopPullDownRefresh()) },
+  onPullDownRefresh() { this.loadPartners(); this.load(() => wx.stopPullDownRefresh()) },
+  loadPartners() {
+    api.get('/api/partners').then(r => {
+      const items = (r.items || []).map(p => Object.assign({}, p, { first: String(p.name || '').slice(0, 1) }))
+      this.setData({ partners: items, pTotal: r.total || 0 })
+    }).catch(() => {})
+  },
+  goPartner(e) {
+    const p = this.data.partners[e.currentTarget.dataset.i]
+    if (!p || !p.url) { api.toast('该服务暂无外链'); return }
+    wx.setClipboardData({
+      data: p.url,
+      success() { wx.showToast({ title: '链接已复制，浏览器打开', icon: 'none' }) }
+    })
+  },
   load(done) {
     this.setData({ loading: true })
     api.get('/api/feed', { cat: this.data.cat || '', q: this.data.q })

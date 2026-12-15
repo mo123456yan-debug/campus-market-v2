@@ -9,3 +9,12 @@
 .item .body { margin: 14rpx 0 16rpx; }
 .meta { font-size: 22rpx; }
 .loginbar { text-align: center; color: #666; font-size: 24rpx; padding: 24rpx; background: #fff; border-radius: 16rpx; }
+.third { padding: 8rpx 24rpx 0; }
+.third-head { display: flex; align-items: center; justify-content: space-between; padding: 8rpx 0; }
+.third-t { font-size: 26rpx; font-weight: 600; color: #333; }
+.third-scroll { white-space: nowrap; }
+.third-card { display: inline-block; width: 300rpx; vertical-align: top; margin-right: 16rpx; padding: 20rpx; background: #fff; border-radius: 20rpx; box-sizing: border-box; }
+.third-ico { width: 60rpx; height: 60rpx; line-height: 60rpx; text-align: center; border-radius: 18rpx; background: #fff5e6; color: #a86800; font-weight: 700; font-size: 28rpx; }
+.third-name { display: block; margin-top: 12rpx; font-size: 26rpx; font-weight: 600; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.third-intro { display: block; margin-top: 6rpx; font-size: 22rpx; color: #888; line-height: 1.4; white-space: normal; height: 62rpx; overflow: hidden; }
+.third-tag { display: inline-block; margin-top: 10rpx; padding: 4rpx 12rpx; border-radius: 8rpx; background: #f1f4fa; color: #55607a; font-size: 20rpx; }

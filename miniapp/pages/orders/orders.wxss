@@ -1,4 +1,4 @@
 .tabs { display: flex; margin-bottom: 16rpx; }
-.tab { flex: 1; text-align: center; padding: 16rpx 0; background: #fff; font-size: 27rpx; }
+.tab { flex: 1; text-align: center; padding: 16rpx 0; background: #fff; font-size: calc(27rpx * var(--fs, 1)); }
 .tab.on { background: #1a1a1a; color: #fff; }
 .mt { margin: 12rpx 0; }

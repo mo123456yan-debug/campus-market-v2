@@ -1,5 +1,18 @@
-.label { font-size: 26rpx; font-weight: 600; margin-bottom: 12rpx; }
-.field { display: flex; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid #f5f5f5; font-size: 27rpx; }
+.label { font-size: calc(26rpx * var(--fs, 1)); font-weight: 600; margin-bottom: 12rpx; }
+.field { display: flex; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid #f5f5f5; font-size: calc(27rpx * var(--fs, 1)); }
 .field text { width: 180rpx; color: #666; }
 .field input { flex: 1; text-align: right; }
 .mt { margin-top: 22rpx; }
+
+.fonts { display: flex; justify-content: space-between; margin: 8rpx 0 4rpx; }
+.fontopt {
+  flex: 1; margin-right: 14rpx; text-align: center; padding: 18rpx 0;
+  border-radius: 12rpx; background: #f5f5f5; color: #444;
+  font-size: calc(26rpx * var(--fs, 1));
+}
+.fontopt:last-child { margin-right: 0; }
+.fontopt.on { background: #1a1a1a; color: #fff; font-weight: 600; }
+.fs-preview {
+  margin-top: 20rpx; padding: 20rpx; border-radius: 12rpx; background: #fafafa;
+  color: #333; line-height: 1.7; font-size: calc(28rpx * var(--fs, 1));
+}

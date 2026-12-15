@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view class="h1">我的校园</view>
   <view class="muted mb">一个账号可加入多个校园；当前校园决定你发布内容归属与看到的治理范围</view>
 

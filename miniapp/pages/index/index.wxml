@@ -1,15 +1,15 @@
 <view class="wrap">
-  <view class="searchbar">
-    <input class="search" placeholder="搜一搜：台灯 / 代取 / 兼职" value="{{q}}" bindinput="onSearch" confirm-type="search" />
+  <view class="topbar">
+    <view class="tb-brand"><text class="tb-logo">集</text><text class="tb-name">校园集市</text></view>
+    <view wx:if="{{logged}}" class="tb-school" bindtap="goSchools">
+      <text>{{mySchool || '选择学校'}}</text><text class="tb-chev">▾</text>
+    </view>
+    <view wx:else class="tb-school" bindtap="goLogin">登录</view>
+    <view class="tb-me" bindtap="goMe">{{nickname || '我的'}}</view>
   </view>
 
-  <view wx:if="{{logged}}" class="schoolbar" bindtap="goSchools">
-    <text class="schoolbar-ico">校</text>
-    <view class="schoolbar-main">
-      <text class="schoolbar-name">{{mySchool || '还没选择学校'}}</text>
-      <text class="muted">已加入 {{nSchools}} 个校园 · 点击切换 / 加入更多</text>
-    </view>
-    <text class="schoolbar-go">管理 ›</text>
+  <view class="searchbar">
+    <input class="search" placeholder="搜一搜：台灯 / 代取 / 兼职" value="{{q}}" bindinput="onSearch" confirm-type="search" />
   </view>
 
   <scroll-view class="cats" scroll-x="true">

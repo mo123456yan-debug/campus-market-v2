@@ -1,0 +1,17 @@
+.mb{margin-bottom:12px}
+.xs{font-size:11.5px}
+.hero .logo{width:52px;height:52px;border-radius:16px;background:#eef3ff;color:#2f6bff;
+  display:flex;align-items:center;justify-content:center;font-weight:800;font-size:21px;flex:none}
+.hinfo{flex:1;min-width:0;margin-left:12px}
+.hname{font-size:17px;font-weight:700;color:#101828}
+.avgline{margin-top:12px;display:flex;align-items:baseline;gap:8px}
+.avgnum{font-size:26px;font-weight:700;color:#f5a623;line-height:1}
+.avgnum.none{font-size:15px;color:#98a2b3}
+.stars{display:flex;align-items:center;gap:6px;margin-top:8px}
+.star{font-size:28px;color:#e4e7ec}
+.star.on{color:#f5a623}
+.rev{padding:12px 14px}
+.rname{font-weight:700;font-size:14px;color:#101828}
+.rstars{color:#f5a623;font-size:13px}
+.rbody{font-size:13.5px;color:#344054;margin:6px 0;line-height:1.6}
+textarea.input{height:120px;width:100%}

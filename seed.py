@@ -141,6 +141,9 @@ def main():
                    (cid, "图书馆与三教自习室自本周起延长至 23:00，请同学们注意闭馆时间。", ts(0)))
 
     db.commit()
+    # 灌完数据再跑一次迁移：补 school_id、归档「寻物 / 二手求购」等旧分类
+    from app import migrate
+    migrate(db)
     db.close()
     print("V2 演示数据已生成")
     print("管理员 admin/admin123 · 学生 lin/123456 · 合伙人 hezuo/123456")

@@ -1,4 +1,5 @@
 const api = require('../../utils/api')
+const sub = require('../../utils/subscribe')
 const ST = { unpaid: '待付款', paid: '待交付', shipped: '待收货', done: '已完成', closed: '已关闭', refunding: '退款中', refunded: '已退款' }
 Page({
   data: { id: 0, o: null, stCn: '', paying: false, channel: 'balance', channels: [] },
@@ -14,6 +15,7 @@ Page({
   pickChannel(e) { this.setData({ channel: e.currentTarget.dataset.c }) },
   pay() {
     if (this.data.paying) return
+    sub.ask('order')
     this.setData({ paying: true })
     api.post('/api/order/' + this.data.id + '/pay', { channel: this.data.channel }).then(r => {
       if (r.paid) {

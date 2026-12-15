@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ s['name'] }} · 校园集市{% endblock %}
+{% block content %}
+<div class="school-hero">
+  <div class="sh-top">
+    <span class="sh-ico">校</span>
+    <div class="sh-main">
+      <h1>{{ s['name'] }}</h1>
+      <p>{{ stat['members'] }} 位成员 · {{ stat['partners'] }} 位合伙人 · {{ stat['posts'] }} 条在线内容</p>
+    </div>
+  </div>
+  <div class="sh-preview">预览模式 · 仅浏览，不能发布任何内容</div>
+  <div class="sh-ops">
+    {% if is_cur %}
+      <span class="tag mint">这是你的当前校园</span>
+    {% elif joined %}
+      <span class="tag">你已加入</span>
+      <form method="post" action="{{ url_for('my_schools_switch') }}" style="display:inline">
+        <input type="hidden" name="school_id" value="{{ s['id'] }}">
+        <button class="btn sm" type="submit">设为当前校园</button>
+      </form>
+    {% elif g.user %}
+      <form method="post" action="{{ url_for('my_schools_join') }}" style="display:inline">
+        <input type="hidden" name="school_id" value="{{ s['id'] }}">
+        <button class="btn sm" type="submit">加入该校园</button>
+      </form>
+    {% else %}
+      <a class="btn sm" href="{{ url_for('login', next=url_for('school_home', sid=s['id'])) }}">登录后加入</a>
+    {% endif %}
+    <a class="btn ghost sm" href="{{ url_for('home') }}">回首页</a>
+  </div>
+</div>
+
+<div class="sec-h">{{ s['name'] }} 的在线内容 <span class="muted">{{ items|length }}</span></div>
+<div class="feed">
+{% for it in items %}
+  <div class="pcard">
+    <div class="pc-head">
+      <a href="{{ url_for('user_profile', uid=it['user_id']) }}">
+        {% if it['avatar'] %}<img class="ava" src="{{ it['avatar']|avatar_url }}" alt="">
+        {% else %}<i class="ava ava-txt">{{ it['nickname']|initial }}</i>{% endif %}
+      </a>
+      <a class="pc-nick" href="{{ url_for('user_profile', uid=it['user_id']) }}">{{ it['nickname'] }}</a>
+      <span class="sp"></span>
+      <span class="pc-time">{{ (it['bumped_at'] or it['created_at'])[5:16] }}</span>
+    </div>
+    <a href="{{ url_for('content_detail', cid=it['id']) }}" style="display:block">
+      {% if it['cover'] %}<img class="pc-img" src="{{ url_for('static', filename='uploads/' + it['cover']) }}" alt="">{% endif %}
+      <div class="pc-body">{{ it['body']|excerpt(96) if it['body'] else it['title'] }}</div>
+      <div class="pc-foot">
+        <span class="tag {{ 'mint' if it['form']=='help' else ('pri' if it['form']=='trade' else '') }}">{{ it['cat_name'] }}</span>
+        <span class="pc-right">
+          {% if it['form'] == 'trade' %}<b class="price"><small>¥</small>{{ '%.2f'|format(it['price']) }}</b>
+          {% elif it['form'] == 'help' %}<b class="reward">单人 ¥{{ '%.2f'|format(it['reward']) }} × {{ it['quota'] }}</b>{% endif %}
+          <span class="pc-views">{{ it['views'] }} 浏览</span>
+        </span>
+      </div>
+    </a>
+  </div>
+{% else %}
+  <div class="empty"><div class="em">空</div>该校园还没有在线内容</div>
+{% endfor %}
+</div>
+{% endblock %}

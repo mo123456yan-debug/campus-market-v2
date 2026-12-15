@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view class="card top">
     <view class="muted">可用余额</view>
     <view class="big">¥{{available}}</view>

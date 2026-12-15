@@ -4,6 +4,7 @@ const ST = { unpaid: '待付款', paid: '待交付', shipped: '待收货', done:
 Page({
   behaviors: [fontBehavior],
   data: { role: 'buy', items: [] },
+  onLoad(q) { if (q && q.role) this.setData({ role: q.role }) },
   onShow() { this.load() },
   load() {
     api.get('/api/orders', { role: this.data.role }).then(r => this.setData({

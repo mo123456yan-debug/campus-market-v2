@@ -4,11 +4,32 @@
 <div class="wrap">
   <h1 class="h1">设置</h1>
 
-  <form class="card" method="post" style="padding:16px">
+  <form class="card" method="post" enctype="multipart/form-data" style="padding:16px">
     <input type="hidden" name="act" value="profile">
-    <b style="font-size:14.5px">账号信息</b>
-    <label class="f" style="margin-top:12px"><span>昵称（首页显示的名字）</span>
+    <div style="display:flex;align-items:center;gap:12px">
+      {% if g.user['avatar'] %}
+        <img class="ava big" src="{{ g.user['avatar']|avatar_url }}" alt="">
+      {% else %}
+        <i class="ava big ava-txt">{{ g.user['nickname']|initial }}</i>
+      {% endif %}
+      <div class="muted" style="font-size:12px;line-height:1.6">
+        默认跟随微信头像，可自行上传覆盖<br>
+        头像与昵称会显示在首页帖子、私信和你的主页
+      </div>
+    </div>
+    <label class="f" style="margin-top:10px"><span>换头像（jpg/png/webp）</span>
+      <input type="file" name="avatar" accept="image/*">
+    </label>
+    {% if g.user['avatar'] and not g.user['avatar'].startswith('http') %}
+    <label class="check"><input type="checkbox" name="avatar_reset"> 改回微信头像</label>
+    {% endif %}
+    <b style="font-size:14.5px;display:block;margin-top:14px">账号信息</b>
+    <label class="f" style="margin-top:8px"><span>昵称（首页显示的名字）</span>
       <input type="text" name="nickname" value="{{ g.user['nickname'] }}" maxlength="20" required>
+    </label>
+    <label class="f"><span>个人签名</span>
+      <input type="text" name="signature" value="{{ g.user['signature'] or '' }}" maxlength="60"
+             placeholder="一句话介绍自己，比如「三教常驻，专修电脑」">
     </label>
     <label class="f"><span>实名（提现必需）</span>
       <input type="text" name="realname" value="{{ g.user['realname'] }}" placeholder="真实姓名">

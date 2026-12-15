@@ -133,11 +133,22 @@ def register():
     db = c.get_db()
     if db.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
         return err("账号已存在")
-    cur = db.execute("INSERT INTO users (username,nickname,password_hash,role,status,pwd_set,created_at)"
-                     " VALUES (?,?,?,'student','active',1,?)",
-                     (username, nickname[:20], generate_password_hash(password), now()))
+    # 注册必须选一所「已有合伙人」的校园
+    try:
+        sid = int(d.get("school_id") or 0)
+    except (TypeError, ValueError):
+        sid = 0
+    sch = next((s for s in c.schools_joinable() if s["id"] == sid), None)
+    if not sch:
+        return err("请选择你所在学校（只能选已有合伙人入驻的校园）")
+    cur = db.execute("INSERT INTO users (username,nickname,password_hash,school,college,role,status,pwd_set,school_id,created_at)"
+                     " VALUES (?,?,?,?,?,'student','active',1,?,?)",
+                     (username, nickname[:20], generate_password_hash(password), sch["name"],
+                      (d.get("college") or "")[:20], sid, now()))
+    db.execute("INSERT OR IGNORE INTO user_schools (user_id,school_id,created_at) VALUES (?,?,?)",
+               (cur.lastrowid, sid, now()))
     db.commit()
-    return ok(uid=cur.lastrowid)
+    return ok(uid=cur.lastrowid, school={"id": sch["id"], "name": sch["name"]})
 
 
 def user_view(u):
@@ -171,7 +182,10 @@ def me():
                              "WHERE m.is_read=0 AND m.sender_id<>? AND (cv.user_a=? OR cv.user_b=?)",
                              (uid, uid, uid)).fetchone()["c"],
     }
-    return ok(user=user_view(g.user), stat=stat)
+    return ok(user=user_view(g.user), stat=stat,
+              need_school=not bool(g.user["school_id"] or 0),
+              schools=[{"id": s["id"], "name": s["name"], "is_current": s["id"] == s["cur"]}
+                       for s in c.user_schools_of(uid)])
 
 
 # ---------------- 首页 / 详情 ----------------
@@ -226,7 +240,129 @@ def user_profile(uid):
     return ok(user={"id": u["id"], "nickname": u["nickname"], "college": u["college"] or "",
                     "school": u["school"] or "", "signature": u["signature"] or "",
                     "avatar_url": c.avatar_of(u), "joined": (u["created_at"] or "")[:10]},
-              reputation=rep, items=items)
+              reputation=rep, items=items,
+              schools=[{"id": s["id"], "name": s["name"], "is_current": s["id"] == (u["school_id"] or 0)}
+                       for s in c.user_schools_of(uid)],
+              reviews=[{"nickname": r["nickname"], "stars": r["stars"], "comment": r["comment"] or "",
+                        "time": (r["created_at"] or "")[:16],
+                        "avatar_url": c.avatar_of(r)} for r in c.reviews_about(uid, 20)])
+
+
+# ---------------- 多校园 & 五星评价（小程序同步接口） ----------------
+@api_bp.get("/schools")
+def schools():
+    c = core()
+    db = c.get_db()
+    mine = c.user_schools_of(g.user["id"]) if g.user else []
+    mine_ids = {s["id"] for s in mine}
+    joinable = [{"id": s["id"], "name": s["name"], "partners": s["partners"], "members": s["members"]}
+                for s in c.schools_joinable() if s["id"] not in mine_ids]
+    return ok(mine=[{"id": s["id"], "name": s["name"], "is_current": s["id"] == s["cur"]} for s in mine],
+              joinable=joinable,
+              current=({"id": c.current_school(g.user)["id"], "name": c.current_school(g.user)["name"]}
+                       if g.user and c.current_school(g.user) else None))
+
+
+@api_bp.post("/me/schools")
+def me_schools():
+    """action=join 加入校园（sid），action=switch 切换当前校园"""
+    if not need_user():
+        return err("未登录", 401)
+    c = core()
+    d = body()
+    try:
+        sid = int(d.get("sid") or 0)
+    except (TypeError, ValueError):
+        sid = 0
+    if d.get("action") == "switch":
+        okk, msg = c.switch_school(g.user["id"], sid)
+    else:
+        okk, msg = c.join_school(g.user["id"], sid)
+    if not okk:
+        return err(msg)
+    u = c.get_db().execute("SELECT * FROM users WHERE id=?", (g.user["id"],)).fetchone()
+    return ok(user=user_view(u))
+
+
+@api_bp.get("/school/<int:sid>")
+def school_view(sid):
+    """校园主页（预览模式：只读）"""
+    c = core()
+    db = c.get_db()
+    s = c.school_by_id(sid)
+    if not s:
+        return err("校园不存在", 404)
+    rows = db.execute("SELECT c.*, u.nickname, u.avatar, cat.name AS cat_name FROM contents c "
+                      "JOIN users u ON u.id=c.user_id JOIN categories cat ON cat.id=c.cat_id "
+                      "WHERE c.school_id=? AND c.audit='online' AND c.status='open' "
+                      "ORDER BY c.id DESC LIMIT 40", (sid,)).fetchall()
+    items = []
+    for it in rows:
+        d = {"id": it["id"], "form": it["form"], "form_cn": c.FORMS.get(it["form"], ""),
+             "cat": it["cat_name"], "excerpt": c.excerpt(it["body"] or it["title"], 80),
+             "nickname": it["nickname"], "avatar_url": c.avatar_of(it),
+             "uid": it["user_id"], "time": it["created_at"][5:16], "views": it["views"]}
+        if it["form"] == "trade":
+            sk = db.execute("SELECT MIN(price) p FROM skus WHERE content_id=?", (it["id"],)).fetchone()
+            d["price"] = money(sk["p"])
+        elif it["form"] == "help":
+            h = db.execute("SELECT reward,quota,taken FROM help_req WHERE content_id=?", (it["id"],)).fetchone()
+            d["reward"] = money(h["reward"]) if h else 0
+            d["quota"] = h["quota"] if h else 1
+            d["taken"] = h["taken"] if h else 0
+        items.append(d)
+    joined = bool(g.user) and bool(db.execute(
+        "SELECT 1 FROM user_schools WHERE user_id=? AND school_id=?", (g.user["id"], sid)).fetchone())
+    return ok(school={"id": s["id"], "name": s["name"], "is_current": bool(g.user) and (g.user["school_id"] or 0) == sid},
+              preview=True, joined=joined, items=items,
+              stat={"members": db.execute("SELECT COUNT(*) c FROM user_schools WHERE school_id=?", (sid,)).fetchone()["c"],
+                    "partners": db.execute("SELECT COUNT(*) c FROM users WHERE role='partner' AND status='active' "
+                                           "AND school_id=?", (sid,)).fetchone()["c"],
+                    "posts": len(items)})
+
+
+@api_bp.post("/review")
+def review_submit():
+    """提交五星评价：kind=order|help, id=<订单/互助单 id>, stars=1..5, comment"""
+    if not need_user():
+        return err("未登录", 401)
+    c = core()
+    db = c.get_db()
+    d = body()
+    kind = d.get("kind") or "order"
+    try:
+        rid = int(d.get("id") or 0)
+    except (TypeError, ValueError):
+        rid = 0
+    try:
+        stars = int(d.get("stars") or 5)
+    except (TypeError, ValueError):
+        stars = 5
+    uid = g.user["id"]
+    if kind == "order":
+        o = db.execute("SELECT * FROM orders WHERE id=?", (rid,)).fetchone()
+        if not o:
+            return err("订单不存在", 404)
+        if uid not in (o["buyer_id"], o["seller_id"]):
+            return err("不是这笔订单的当事人", 403)
+        if o["status"] != "done":
+            return err("订单未完成，暂不能评价")
+        to_id, cid = (o["seller_id"] if uid == o["buyer_id"] else o["buyer_id"]), o["content_id"]
+    else:
+        h = db.execute("SELECT ho.*, c.user_id AS owner FROM help_orders ho JOIN contents c ON c.id=ho.content_id "
+                       "WHERE ho.id=?", (rid,)).fetchone()
+        if not h:
+            return err("互助单不存在", 404)
+        if uid not in (h["helper_id"], h["owner"]):
+            return err("不是这笔互助的当事人", 403)
+        if h["status"] != "done":
+            return err("互助未结算，暂不能评价")
+        to_id, cid = (h["owner"] if uid == h["helper_id"] else h["helper_id"]), h["content_id"]
+    okr, msg = c.add_review(kind, rid, uid, to_id, cid, stars,
+                            str(d.get("comment") or "")[:200])
+    if not okr:
+        return err(msg)
+    return ok(reputation=c.reputation(to_id))
 
 
 @api_bp.post("/me/profile")
@@ -373,7 +509,7 @@ def publish():
     text = (d.get("text") or "").strip()
     if len(text) < 4:
         return err("正文至少写 4 个字")
-    safe, msg = wxmini.sec_check(db, text + " " + (d.get("contact") or ""), g.user["wx_openid"] or "")
+    safe, msg = wxmini.sec_check(db, text, g.user["wx_openid"] or "")
     if not safe:
         return err(msg)
     title = (d.get("title") or "").strip() or text.replace("\n", " ")[:40]
@@ -388,17 +524,19 @@ def publish():
         h_total = round(h_unit * h_quota, 2)
         dl = (d.get("deadline") or "").strip()
         h_deadline = (dl + " 23:59:59") if len(dl) == 10 else ""
-        if h_total > 0:
-            w = c.ensure_wallet(g.user["id"])
-            if round(w["available"], 2) + 1e-9 < h_total:
-                return err(f"需先托管 ¥{h_total:.2f}（{h_quota} 人 × ¥{h_unit:.2f}），余额不足")
+        # 报酬必须发布时托管：不托管不允许发布
+        if h_unit < 0.01:
+            return err("请填写单人报酬（≥ ¥0.01），报酬在发布时立即托管到平台")
+        w = c.ensure_wallet(g.user["id"])
+        if round(w["available"], 2) + 1e-9 < h_total:
+            return err(f"需先托管 ¥{h_total:.2f}（{h_quota} 人 × ¥{h_unit:.2f}），余额不足")
 
     audit = "online" if c.auto_audit_for(cat["form"]) else "pending"
     sid = g.user["school_id"] or c.school_id_by_name(db, g.user["school"])
     cur = db.execute("INSERT INTO contents (user_id,cat_id,form,title,body,cover,contact,audit,status,views,school_id,created_at)"
-                     " VALUES (?,?,?,?,?,?,?,?,'open',0,?,?)",
+                     " VALUES (?,?,?,?,?,?,'',?,'open',0,?,?)",
                      (g.user["id"], cat["id"], cat["form"], title, text, d.get("cover") or "",
-                      (d.get("contact") or "").strip(), audit, sid, now()))
+                      audit, sid, now()))
     cid = cur.lastrowid
     if cat["form"] == "trade":
         price = money(d.get("price"))
@@ -408,13 +546,12 @@ def publish():
         db.execute("INSERT INTO skus (content_id,name,price,stock) VALUES (?,?,?,?)",
                    (cid, "默认", price, stock))
     elif cat["form"] == "help":
-        escrowed = 0
+        escrowed = 1
         if h_total > 0:
             if not c.debit(g.user["id"], h_total, "悬赏托管", f"help:{cid}"):
                 db.rollback()
                 return err("余额不足，发布未生效")
             c.platform_in(h_total, "悬赏托管入账", f"help:{cid}")
-            escrowed = 1
         db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed,amount_total,settled)"
                    " VALUES (?,?,?,0,?,?,?,0)",
                    (cid, h_unit, h_quota, h_deadline, escrowed, h_total))
@@ -1038,8 +1175,11 @@ def orders():
     rows = db.execute(f"SELECT o.*, c.title, u.nickname AS other FROM orders o "
                       f"JOIN contents c ON c.id=o.content_id JOIN users u ON u.id=o.{other} "
                       f"WHERE o.{field}=? ORDER BY o.id DESC", (g.user["id"],)).fetchall()
+    revd = {x["ref_id"] for x in db.execute(
+        "SELECT ref_id FROM reviews WHERE kind='order' AND from_id=?", (g.user["id"],)).fetchall()}
     return ok(items=[{"id": x["id"], "title": x["title"], "amount": money(x["amount"]),
                       "qty": x["qty"], "status": x["status"], "other": x["other"],
+                      "reviewed": x["id"] in revd,
                       "time": x["created_at"][5:16]} for x in rows])
 
 
@@ -1055,11 +1195,13 @@ def my_helps():
     took = db.execute("SELECT ho.*, c.title, c.id AS cid, h.reward FROM help_orders ho "
                       "JOIN contents c ON c.id=ho.content_id JOIN help_req h ON h.content_id=c.id "
                       "WHERE ho.helper_id=? ORDER BY ho.id DESC", (uid,)).fetchall()
+    revd = {x["ref_id"] for x in db.execute(
+        "SELECT ref_id FROM reviews WHERE kind='help' AND from_id=?", (uid,)).fetchall()}
     return ok(
         mine=[{"id": x["id"], "title": x["title"], "reward": money(x["reward"]),
                "taken": x["taken"], "quota": x["quota"], "status": x["status"]} for x in mine],
         took=[{"id": x["id"], "cid": x["cid"], "title": x["title"], "reward": money(x["reward"]),
-               "status": x["status"]} for x in took])
+               "status": x["status"], "reviewed": x["id"] in revd} for x in took])
 
 
 @api_bp.post("/settings/profile")
@@ -1129,11 +1271,13 @@ def partner_apply():
     url = (d.get("url") or "").strip()
     if not name or not url.startswith("https://"):
         return err("名称必填，地址必须是 https 开头")
-    db.execute("INSERT INTO partners (user_id,name,subcat,intro,url,status,created_at)"
-               " VALUES (?,?,?,?,?,'pending',?)",
-               (g.user["id"], name, d.get("subcat") or "", d.get("intro") or "", url, now()))
+    db.execute("INSERT INTO partners (user_id,name,subcat,intro,url,status,school_id,created_at)"
+               " VALUES (?,?,?,?,?,'pending',?,?)",
+               (g.user["id"], name, d.get("subcat") or "", d.get("intro") or "", url,
+                g.user["school_id"] or 0, now()))
     db.commit()
-    return ok(msg="已提交，等待管理员审核")
+    contact = c.get_setting("admin_contact", "") or "管理员"
+    return ok(msg=f"已提交，请联系管理员审核，管理员联系方式：{contact}", admin_contact=contact)
 
 
 # ================= 评论 =================

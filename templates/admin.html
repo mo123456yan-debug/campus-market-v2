@@ -1,0 +1,261 @@
+{% extends "base.html" %}
+{% block title %}管理后台 · 校园集市{% endblock %}
+{% block appclass %}wide{% endblock %}
+{% block navright %}<a class="lnk" href="{{ url_for('home') }}">回到前台</a>{% endblock %}
+{% block content %}
+
+<div class="admin-stats">
+  <div class="card"><b>{{ stats['pending'] }}</b><span>待处理事项</span></div>
+  <div class="card"><b>{{ stats['users'] }}</b><span>注册用户</span></div>
+  <div class="card"><b>{{ stats['online'] }}</b><span>在线内容</span></div>
+  <div class="card"><b>¥{{ '%.2f'|format(stats['gmv']) }}</b><span>成交额（托管中+已完成）</span></div>
+</div>
+<div style="padding:0 16px 10px" class="muted">平台服务费累计收入 ¥{{ '%.2f'|format(stats['fee']) }}（按完成订单 5% 计）</div>
+
+<div class="tabs">
+  <a class="{{ 'on' if tab=='audit' }}" href="{{ url_for('admin', tab='audit') }}">内容审核 {{ d['contents']|length }}</a>
+  <a class="{{ 'on' if tab=='cats' }}" href="{{ url_for('admin', tab='cats') }}">分类管理</a>
+  <a class="{{ 'on' if tab=='partners' }}" href="{{ url_for('admin', tab='partners') }}">合伙人 {{ d['partners']|length }}</a>
+  <a class="{{ 'on' if tab=='withdraw' }}" href="{{ url_for('admin', tab='withdraw') }}">提现 {{ d['withdraws']|length }}</a>
+  <a class="{{ 'on' if tab=='dispute' }}" href="{{ url_for('admin', tab='dispute') }}">退款/争议 {{ d['disputes']|length }}</a>
+  <a class="{{ 'on' if tab=='users' }}" href="{{ url_for('admin', tab='users') }}">用户</a>
+  <a class="{{ 'on' if tab=='notice' }}" href="{{ url_for('admin', tab='notice') }}">公告</a>
+  <a class="{{ 'on' if tab=='pay' }}" href="{{ url_for('admin', tab='pay') }}">支付配置</a>
+</div>
+
+{% if tab == 'audit' %}
+  {% if d['contents'] %}
+  <div class="box"><table class="tb">
+    <tr><th>标题</th><th>分类</th><th>形态</th><th>发布人</th><th>操作</th></tr>
+    {% for c in d['contents'] %}
+    <tr>
+      <td><a href="{{ url_for('content_detail', cid=c['id']) }}" style="font-weight:600">{{ c['title'] }}</a></td>
+      <td>{{ c['cat_name'] }}</td>
+      <td>{{ FORMS[c['form']] }}</td>
+      <td>{{ c['nickname'] }}</td>
+      <td style="white-space:nowrap">
+        <form method="post" action="{{ url_for('admin_audit', kind='content', oid=c['id']) }}" style="display:inline">
+          <input type="hidden" name="result" value="ok"><button class="btn sm" type="submit">通过</button></form>
+        <form method="post" action="{{ url_for('admin_audit', kind='content', oid=c['id']) }}" style="display:inline">
+          <input type="hidden" name="result" value="no"><button class="btn ghost sm" type="submit">驳回</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty"><div class="em">审</div>没有待审核内容</div>{% endif %}
+
+{% elif tab == 'cats' %}
+  <div class="box" style="padding:16px">
+    <b style="font-size:14px">新增分类</b>
+    <form method="post" action="{{ url_for('admin_cat_save') }}" style="display:grid;grid-template-columns:1.4fr 1fr .6fr auto auto;gap:8px;margin-top:10px;align-items:center">
+      <input type="text" name="name" placeholder="分类名，如 跑腿" required>
+      <select name="form">
+        <option value="trade">映射到交易</option>
+        <option value="help">映射到求助</option>
+        <option value="post">映射到帖子</option>
+      </select>
+      <input type="number" name="weight" value="100" title="排序权重">
+      <label class="check" style="margin:0"><input type="checkbox" name="visible" checked> 展示</label>
+      <button class="btn sm" type="submit">添加</button>
+    </form>
+  </div>
+
+  <div class="box"><table class="tb">
+    <tr><th>名称</th><th>类型</th><th>映射形态</th><th>权重</th><th>可见</th><th>内容数</th><th>操作</th></tr>
+    {% for c in d['cats'] %}
+    <tr>
+      <td style="font-weight:600">{{ c['name'] }}</td>
+      <td>{{ '常驻' if c['ctype']=='fixed' else '运营' }}</td>
+      <td>{{ FORMS.get(c['form'], '外链') }}</td>
+      <td>{{ c['weight'] }}</td>
+      <td>{{ '是' if c['visible'] else '否' }}</td>
+      <td>{{ c['cnt'] }}</td>
+      <td style="white-space:nowrap">
+        {% if c['ctype'] == 'ops' %}
+          <form method="post" action="{{ url_for('admin_cat_action', cid=c['id'], action='toggle') }}" style="display:inline">
+            <button class="btn ghost sm" type="submit">{{ '隐藏' if c['visible'] else '显示' }}</button></form>
+          {% if c['status'] == 'on' %}
+          <form method="post" action="{{ url_for('admin_cat_action', cid=c['id'], action='archive') }}" style="display:inline">
+            <button class="btn ghost sm" type="submit">下架</button></form>
+          {% else %}
+          <form method="post" action="{{ url_for('admin_cat_action', cid=c['id'], action='restore') }}" style="display:inline">
+            <button class="btn sm" type="submit">恢复</button></form>
+          {% endif %}
+        {% else %}<span class="muted">固定</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  <div style="padding:10px 16px" class="muted">删除采用「下架归档」：历史内容仍可打开，但不再出现在首页与发布入口。</div>
+
+{% elif tab == 'partners' %}
+  {% if d['partners'] %}
+  <div class="box"><table class="tb">
+    <tr><th>名称</th><th>地址</th><th>子类</th><th>申请人</th><th>操作</th></tr>
+    {% for p in d['partners'] %}
+    <tr>
+      <td style="font-weight:600">{{ p['name'] }}</td>
+      <td class="muted" style="max-width:240px;word-break:break-all">{{ p['url'] }}</td>
+      <td>{{ p['subcat'] }}</td>
+      <td>{{ p['nickname'] }}</td>
+      <td style="white-space:nowrap">
+        <form method="post" action="{{ url_for('admin_audit', kind='partner', oid=p['id']) }}" style="display:inline">
+          <input type="hidden" name="result" value="ok"><button class="btn sm" type="submit">通过</button></form>
+        <form method="post" action="{{ url_for('admin_audit', kind='partner', oid=p['id']) }}" style="display:inline">
+          <input type="hidden" name="result" value="no"><button class="btn ghost sm" type="submit">驳回</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty"><div class="em">接</div>没有待审核的合伙人申请</div>{% endif %}
+
+{% elif tab == 'withdraw' %}
+  {% if d['withdraws'] %}
+  <div class="box"><table class="tb">
+    <tr><th>用户</th><th>金额</th><th>渠道</th><th>时间</th><th>操作</th></tr>
+    {% for w in d['withdraws'] %}
+    <tr>
+      <td>{{ w['nickname'] }}</td>
+      <td>¥{{ '%.2f'|format(w['amount']) }}</td>
+      <td>{{ w['channel'] }}</td>
+      <td class="muted">{{ w['created_at'][:16] }}</td>
+      <td style="white-space:nowrap">
+        <form method="post" action="{{ url_for('admin_audit', kind='withdraw', oid=w['id']) }}" style="display:inline">
+          <input type="hidden" name="result" value="ok"><button class="btn sm" type="submit">打款</button></form>
+        <form method="post" action="{{ url_for('admin_audit', kind='withdraw', oid=w['id']) }}" style="display:inline">
+          <input type="hidden" name="result" value="no"><button class="btn ghost sm" type="submit">驳回</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty"><div class="em">提</div>没有待审核的提现</div>{% endif %}
+
+{% elif tab == 'dispute' %}
+  {% if d['disputes'] %}
+  <div class="box"><table class="tb">
+    <tr><th>订单</th><th>商品</th><th>买家</th><th>金额</th><th>操作</th></tr>
+    {% for o in d['disputes'] %}
+    <tr>
+      <td>#{{ o['id'] }}</td>
+      <td>{{ o['title'] }}</td>
+      <td>{{ o['buyer'] }}</td>
+      <td>¥{{ '%.2f'|format(o['amount']) }}</td>
+      <td><a class="btn ghost sm" href="{{ url_for('order_pay', oid=o['id']) }}">查看订单</a></td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  <div style="padding:10px 16px" class="muted">仲裁在订单页执行：管理员可直接同意退款或维持原判。</div>
+  {% else %}<div class="empty"><div class="em">售</div>没有待处理的退款</div>{% endif %}
+
+{% elif tab == 'users' %}
+  <div class="box"><table class="tb">
+    <tr><th>昵称</th><th>账号</th><th>学院</th><th>角色</th><th>状态</th><th>操作</th></tr>
+    {% for u in d['users'] %}
+    <tr>
+      <td style="font-weight:600">{{ u['nickname'] }}</td>
+      <td class="muted">{{ u['username'] }}</td>
+      <td>{{ u['college'] or '—' }}</td>
+      <td>{{ {'student':'学生','partner':'合伙人','admin':'管理员'}[u['role']] }}</td>
+      <td><span class="tag {{ 'red' if u['status']=='banned' else 'mint' }}">{{ '封禁' if u['status']=='banned' else '正常' }}</span></td>
+      <td>
+        {% if u['role'] != 'admin' %}
+        <form method="post" action="{{ url_for('admin_user_toggle', uid=u['id']) }}">
+          <button class="btn {{ 'ghost' if u['status']=='banned' else '' }} sm" type="submit">
+            {{ '解封' if u['status']=='banned' else '封禁' }}</button></form>
+        {% else %}<span class="muted">—</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table></div>
+
+{% elif tab == 'pay' %}
+  <div class="box" style="padding:16px">
+    <b style="font-size:14px">当前生效渠道</b>
+    <div style="margin:8px 0 4px">
+      {% for ch in channels %}<span class="tag pri" style="margin-right:6px">{{ ch.label }}</span>{% endfor %}
+      {% if not channels %}<span class="muted">无可用渠道，收银台将不可用</span>{% endif %}
+    </div>
+    <div class="muted" style="font-size:12px;margin-top:6px">
+      易支付回调：{{ base }}/pay/notify/epay<br>
+      微信支付回调：{{ base }}/pay/notify/wechat
+    </div>
+  </div>
+
+  <form method="post" action="{{ url_for('admin_pay_save') }}">
+    <div class="box" style="padding:16px">
+      <label class="check"><input type="checkbox" name="pay_sandbox_on" {% if pay.get('pay_sandbox_on')=='1' %}checked{% endif %}> 开启沙箱支付（演示/测试用，点击即视为成功）</label>
+      <div style="margin-top:10px">
+        <span class="muted">站点外网地址（用于拼接回调，如 https://shop.example.com）</span>
+        <input type="text" name="pay_base_url" value="{{ pay.get('pay_base_url','') }}" placeholder="留空则用当前访问域名">
+      </div>
+    </div>
+
+    <div class="box" style="padding:16px">
+      <b style="font-size:14px">易支付通用接口</b>
+      <label class="check" style="margin-top:8px"><input type="checkbox" name="pay_epay_on" {% if pay.get('pay_epay_on')=='1' %}checked{% endif %}> 启用</label>
+      <div class="grid2">
+        <div><span class="muted">接口网关</span><input type="text" name="pay_epay_gateway" value="{{ pay.get('pay_epay_gateway','') }}" placeholder="https://pay.xxx.com/"></div>
+        <div><span class="muted">商户 PID</span><input type="text" name="pay_epay_pid" value="{{ pay.get('pay_epay_pid','') }}"></div>
+        <div><span class="muted">商户密钥 Key</span><input type="password" name="pay_epay_key" value="{{ pay.get('pay_epay_key','') }}"></div>
+        <div><span class="muted">默认通道类型</span>
+          <select name="pay_epay_type">
+            <option value="alipay" {% if pay.get('pay_epay_type')=='alipay' %}selected{% endif %}>支付宝 alipay</option>
+            <option value="wxpay" {% if pay.get('pay_epay_type')=='wxpay' %}selected{% endif %}>微信 wxpay</option>
+          </select>
+        </div>
+      </div>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">协议：submit.php 页面跳转下单，MD5 签名（参数按字典序拼接 + Key），异步通知验签 trade_status=TRADE_SUCCESS，api.php 主动查单。</p>
+    </div>
+
+    <div class="box" style="padding:16px">
+      <b style="font-size:14px">微信支付（开放平台 AppID + 商户号 APIv3）</b>
+      <label class="check" style="margin-top:8px"><input type="checkbox" name="pay_wx_on" {% if pay.get('pay_wx_on')=='1' %}checked{% endif %}> 启用</label>
+      <div class="grid2">
+        <div><span class="muted">AppID</span><input type="text" name="pay_wx_appid" value="{{ pay.get('pay_wx_appid','') }}"></div>
+        <div><span class="muted">商户号 mchid</span><input type="text" name="pay_wx_mchid" value="{{ pay.get('pay_wx_mchid','') }}"></div>
+        <div><span class="muted">证书序列号</span><input type="text" name="pay_wx_serial" value="{{ pay.get('pay_wx_serial','') }}"></div>
+        <div><span class="muted">APIv3 密钥</span><input type="password" name="pay_wx_apiv3" value="{{ pay.get('pay_wx_apiv3','') }}"></div>
+        <div><span class="muted">商户私钥路径</span><input type="text" name="pay_wx_keypath" value="{{ pay.get('pay_wx_keypath','') }}" placeholder="/path/apiclient_key.pem"></div>
+        <div><span class="muted">平台公钥/证书路径</span><input type="text" name="pay_wx_pubkeypath" value="{{ pay.get('pay_wx_pubkeypath','') }}" placeholder="/path/wechatpay_pub.pem"></div>
+        <div style="grid-column:1/-1"><span class="muted">回调地址（留空自动拼接）</span><input type="text" name="pay_wx_notify" value="{{ pay.get('pay_wx_notify','') }}"></div>
+      </div>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">实现：Native 扫码下单（/v3/pay/transactions/native），请求头 WECHATPAY2-SHA256-RSA2048 签名，回调验签 + AES-256-GCM 解密，金额核对后入账。JSAPI/APP 支付复用同一套签名方法，换下单接口与 openid 即可。</p>
+    </div>
+
+    <div class="box" style="padding:16px">
+      <b style="font-size:14px">微信一键登录（开放平台扫码 / 公众号网页授权）</b>
+      <label class="check" style="margin-top:8px"><input type="checkbox" name="wx_login_on" {% if wx.get('wx_login_on')=='1' %}checked{% endif %}> 启用（关闭时登录页走演示身份）</label>
+      <div class="grid2">
+        <div><span class="muted">AppID</span><input type="text" name="wx_login_appid" value="{{ wx.get('wx_login_appid','') }}"></div>
+        <div><span class="muted">AppSecret</span><input type="password" name="wx_login_secret" value="{{ wx.get('wx_login_secret','') }}"></div>
+        <div style="grid-column:1/-1"><span class="muted">授权回调地址（需与开放平台配置一致）</span><input type="text" name="wx_login_redirect" value="{{ wx.get('wx_login_redirect','') }}" placeholder="{{ base }}/auth/wechat/callback"></div>
+      </div>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">协议：跳转 open.weixin.qq.com/connect/qrconnect（snsapi_login）→ 回调拿 code → 换 access_token → 取昵称建号。首次登录用微信名做账号，可设置密码后改用账号密码登录。</p>
+    </div>
+
+    <div class="box" style="padding:16px">
+      <b style="font-size:14px">微信小程序（AppID / AppSecret / 内容安全）</b>
+      <label class="check" style="margin-top:8px"><input type="checkbox" name="wx_mini_sec_on" {% if pay.get('wx_mini_sec_on','1')=='1' %}checked{% endif %}> 开启内容安全检测（发帖、还价备注、私信走 msg_sec_check）</label>
+      <div class="grid2">
+        <div><span class="muted">小程序 AppID</span><input type="text" name="wx_mini_appid" value="{{ pay.get('wx_mini_appid','') }}"></div>
+        <div><span class="muted">小程序 AppSecret</span><input type="password" name="wx_mini_secret" value="{{ pay.get('wx_mini_secret','') }}"></div>
+        <div style="grid-column:1/-1"><span class="muted">小程序支付用 AppID（可与上面不同；留空沿用微信支付 AppID）</span><input type="text" name="pay_wx_mini_appid" value="{{ pay.get('pay_wx_mini_appid','') }}"></div>
+      </div>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">用途：小程序登录（jscode2session）与 UGC 内容安全。未填时小程序只能用账号密码登录，内容检测自动放行。</p>
+    </div>
+
+    <div style="padding:0 16px 24px"><button class="btn block" type="submit">保存配置</button></div>
+  </form>
+
+{% else %}
+  <div class="box" style="padding:16px">
+    <b style="font-size:14px">发布公告并推送全体用户</b>
+    <form method="post" action="{{ url_for('admin_announce') }}" style="margin-top:10px">
+      <input type="text" name="title" placeholder="公告标题" required style="margin-bottom:8px">
+      <textarea name="body" placeholder="公告内容" style="margin-bottom:8px"></textarea>
+      <button class="btn" type="submit">发布并推送</button>
+    </form>
+  </div>
+  <div style="padding:10px 16px" class="muted">推送后在每个用户的「消息」中生成一条公告会话，同时出现在首页顶部。</div>
+{% endif %}
+{% endblock %}

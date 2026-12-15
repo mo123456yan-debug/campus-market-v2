@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}发布{{ cat['name'] }} · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap">
+  <h1 class="h1">发布到「{{ cat['name'] }}」</h1>
+  <p class="muted" style="margin:0 0 14px">
+    {% if cat['form'] == 'trade' %}可以只卖一件，也可以设多个规格和库存
+    {% elif cat['form'] == 'help' %}带报酬的求助会要求先托管，托管后才公开
+    {% else %}内容需管理员审核后展示{% endif %}
+  </p>
+
+  <form class="form-card" method="post" enctype="multipart/form-data" id="pform">
+    <label class="f"><span>想说的话</span>
+      <textarea name="text" required maxlength="1000" rows="6" id="txt"
+        placeholder="一句话说清就行，比如「求推荐能自习到 10 点半的教室」；越具体越好：成色、时间地点、要求…"></textarea>
+    </label>
+    <div class="muted" style="text-align:right;margin:-6px 2px 6px;font-size:12px"><span id="cnt">0</span>/1000</div>
+    <label class="f"><span>配图（选填）</span>
+      <input type="file" name="cover" accept="image/*">
+    </label>
+    <label class="f"><span>联系方式（选填）</span>
+      <input type="text" name="contact" placeholder="微信 / QQ / 手机号">
+    </label>
+
+    {% if cat['form'] == 'trade' %}
+    <div class="hr"></div>
+    <label class="check"><input type="checkbox" name="multi" id="multi" onchange="toggleMulti()"> 多规格 / 批量售卖</label>
+
+    <div id="single">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label class="f"><span>单价（元）</span><input type="number" name="price" step="0.01" min="0" value="0"></label>
+        <label class="f"><span>库存数量</span><input type="number" name="stock" min="1" value="1"></label>
+      </div>
+    </div>
+
+    <div id="mmulti" style="display:none">
+      <p class="muted" style="margin:0 0 8px">每行一个规格，价格与库存独立</p>
+      <div id="skurows">
+        <div class="skurow">
+          <input type="text" name="sku_name" placeholder="规格名，如 黑色/L">
+          <input type="number" name="sku_price" step="0.01" min="0" placeholder="单价" value="0">
+          <input type="number" name="sku_stock" min="0" placeholder="库存" value="1">
+          <button type="button" class="del" onclick="this.parentNode.remove()">×</button>
+        </div>
+      </div>
+      <button type="button" class="btn ghost sm" onclick="addSku()">+ 添加规格</button>
+    </div>
+
+    <div class="hr"></div>
+    <label class="f"><span>成色</span>
+      <select name="cond">{% for c in CONDITIONS %}<option value="{{ c }}" {{ 'selected' if c == '九成新' }}>{{ c }}</option>{% endfor %}</select>
+    </label>
+    <label class="f"><span>交易地点</span>
+      <input type="text" name="place" placeholder="如：三教楼下自提">
+    </label>
+    {% endif %}
+
+    {% if cat['form'] == 'help' %}
+    <div class="hr"></div>
+    <label class="f"><span>悬赏报酬（元，填 0 为纯互助）</span>
+      <input type="number" name="reward" step="0.01" min="0" value="0" id="reward">
+    </label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <label class="f"><span>需要几人</span><input type="number" name="quota" min="1" value="1"></label>
+      <label class="f"><span>截止时间</span><input type="date" name="deadline"></label>
+    </div>
+    <p class="muted" style="margin:-4px 0 0">填写报酬后，下一步需先支付托管，托管成功才会进入公开招募。</p>
+    {% endif %}
+
+    <button class="btn block" type="submit" style="margin-top:16px">提交审核</button>
+  </form>
+</div>
+
+<script>
+var t=document.getElementById('txt'),cnt=document.getElementById('cnt');
+if(t){t.addEventListener('input',function(){cnt.textContent=t.value.length;});}
+function toggleMulti(){
+  var m=document.getElementById('multi').checked;
+  document.getElementById('single').style.display=m?'none':'block';
+  document.getElementById('mmulti').style.display=m?'block':'none';
+}
+function addSku(){
+  var box=document.getElementById('skurows');
+  var d=document.createElement('div');
+  d.className='skurow';
+  d.innerHTML='<input type="text" name="sku_name" placeholder="规格名">'
+    +'<input type="number" name="sku_price" step="0.01" min="0" placeholder="单价" value="0">'
+    +'<input type="number" name="sku_stock" min="0" placeholder="库存" value="1">'
+    +'<button type="button" class="del" onclick="this.parentNode.remove()">×</button>';
+  box.appendChild(d);
+}
+</script>
+{% endblock %}

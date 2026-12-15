@@ -1,0 +1,87 @@
+<view class="wrap">
+  <view wx:if="{{!logged}}" class="empty" bindtap="goLogin">登录后查看消息与订单\n点此登录</view>
+
+  <block wx:if="{{logged}}">
+    <!-- 消息订单：折叠区 -->
+    <view class="card fold">
+      <view class="fold-h" bindtap="toggle">
+        <view>
+          <view class="fold-t">消息订单</view>
+          <view class="muted">进行中 {{orders.length}} 单 · 待回应还价 {{offers.length}} 条 · 交易会话 {{deals.length}}</view>
+        </view>
+        <view class="fold-a">{{open? '收起' : '展开'}}</view>
+      </view>
+
+      <view wx:if="{{open}}" class="fold-b">
+        <!-- 待回应还价 -->
+        <block wx:if="{{offers.length}}">
+          <view class="grp">待回应还价</view>
+          <view wx:for="{{offers}}" wx:key="id" class="orow">
+            <view class="orow-l" data-id="{{item.conv_id}}" bindtap="goChat">
+              <view class="orow-t">{{item.title}}</view>
+              <view class="muted">{{item.from_name}} 还价 <text class="price">¥{{item.price}}</text>（原 ¥{{item.base}}）</view>
+            </view>
+            <view class="orow-r">
+              <view class="btn small" data-id="{{item.id}}" bindtap="acceptOffer">同意</view>
+              <view class="btn small gray" data-id="{{item.id}}" bindtap="rejectOffer">不同意</view>
+            </view>
+          </view>
+        </block>
+
+        <!-- 进行中订单 -->
+        <block wx:if="{{orders.length}}">
+          <view class="grp">进行中订单</view>
+          <view wx:for="{{orders}}" wx:key="id" class="orow">
+            <view class="orow-l" data-id="{{item.id}}" bindtap="goOrder">
+              <view class="orow-t">{{item.title}}</view>
+              <view class="muted">{{item.is_buyer? '我买' : '我卖'}} · ¥{{item.amount}} × {{item.qty}} · {{item.st_cn}}</view>
+            </view>
+            <view class="orow-r">
+              <view wx:if="{{item.status=='unpaid' && item.is_buyer}}" class="btn small" data-id="{{item.id}}" bindtap="goOrder">去付款</view>
+              <view wx:if="{{item.status=='paid' && item.is_buyer}}" class="btn small" data-id="{{item.id}}" bindtap="confirmOrder">确认履约完毕</view>
+              <view class="btn small plain" data-id="{{item.conv_id}}" bindtap="goChat">会话</view>
+            </view>
+          </view>
+        </block>
+
+        <!-- 求助单 -->
+        <block wx:if="{{helps.length}}">
+          <view class="grp">求助单</view>
+          <view wx:for="{{helps}}" wx:key="id" class="orow">
+            <view class="orow-l" data-id="{{item.conv_id}}" bindtap="goChat">
+              <view class="orow-t">{{item.title}}</view>
+              <view class="muted">{{item.is_helper? '我是帮助者' : '我是发布者'}} · {{item.st_cn}}</view>
+            </view>
+            <view class="orow-r"><view class="btn small plain" data-id="{{item.conv_id}}" bindtap="goChat">会话</view></view>
+          </view>
+        </block>
+
+        <!-- 交易会话 -->
+        <block wx:if="{{deals.length}}">
+          <view class="grp">交易会话</view>
+          <view wx:for="{{deals}}" wx:key="id" class="orow" data-id="{{item.id}}" bindtap="goChat">
+            <view class="orow-l">
+              <view class="orow-t">{{item.title}}</view>
+              <view class="muted">{{item.last}}</view>
+            </view>
+            <view class="bubble" wx:if="{{item.unread}}">{{item.unread}}</view>
+          </view>
+        </block>
+
+        <view wx:if="{{!orders.length && !helps.length && !offers.length && !deals.length}}" class="empty">暂时没有订单</view>
+      </view>
+    </view>
+
+    <!-- 其他会话 -->
+    <view wx:for="{{others}}" wx:key="id" class="card crow" data-id="{{item.id}}" bindtap="goChat">
+      <view class="orow-l">
+        <view class="orow-t">{{item.title}}</view>
+        <view class="muted">{{item.last}}</view>
+      </view>
+      <view class="row">
+        <text class="muted tm">{{item.time}}</text>
+        <view class="bubble" wx:if="{{item.unread}}">{{item.unread}}</view>
+      </view>
+    </view>
+  </block>
+</view>

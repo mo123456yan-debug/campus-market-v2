@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}设置 · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap">
+  <h1 class="h1">设置</h1>
+
+  <form class="card" method="post" style="padding:16px">
+    <input type="hidden" name="act" value="profile">
+    <b style="font-size:14.5px">账号信息</b>
+    <label class="f" style="margin-top:12px"><span>昵称（首页显示的名字）</span>
+      <input type="text" name="nickname" value="{{ g.user['nickname'] }}" maxlength="20" required>
+    </label>
+    <label class="f"><span>实名（提现必需）</span>
+      <input type="text" name="realname" value="{{ g.user['realname'] }}" placeholder="真实姓名">
+    </label>
+    <label class="f"><span>手机号</span>
+      <input type="text" name="phone" value="{{ g.user['phone'] }}" placeholder="用于接收通知">
+    </label>
+    <button class="btn block" type="submit">保存</button>
+  </form>
+
+  <form class="card" method="post" style="padding:16px;margin-top:12px">
+    <input type="hidden" name="act" value="password">
+    <b style="font-size:14.5px">{{ '修改密码' if g.user['pwd_set'] else '设置密码' }}</b>
+    {% if not g.user['pwd_set'] %}
+    <p class="muted" style="margin:6px 0 0">你是微信登录的账号，还没有密码。设置后可以用「账号 + 密码」登录。</p>
+    {% endif %}
+    <div class="kv" style="margin-top:8px"><span>登录账号</span><span>{{ g.user['username'] }}</span></div>
+    {% if g.user['pwd_set'] %}
+    <label class="f" style="margin-top:10px"><span>原密码</span>
+      <input type="password" name="old" required>
+    </label>
+    {% endif %}
+    <label class="f"><span>新密码（至少 6 位）</span>
+      <input type="password" name="new" minlength="6" required>
+    </label>
+    <label class="f"><span>再输一次</span>
+      <input type="password" name="new2" minlength="6" required>
+    </label>
+    <button class="btn block" type="submit">{{ '修改密码' if g.user['pwd_set'] else '设置密码' }}</button>
+  </form>
+
+  <div class="card" style="padding:16px;margin-top:12px">
+    <b style="font-size:14.5px">登录方式</b>
+    <div class="kv" style="margin-top:8px">
+      <span>微信</span>
+      <span>{{ '已绑定' if g.user['wx_openid'] else '未绑定' }}</span>
+    </div>
+    <div class="kv">
+      <span>账号密码</span>
+      <span>{{ '可用' if g.user['pwd_set'] else '未设置' }}</span>
+    </div>
+    {% if not g.user['wx_openid'] %}
+    <a class="btn ghost block" href="{{ url_for('wechat_login', next=url_for('me')) }}" style="margin-top:10px">绑定微信</a>
+    {% endif %}
+  </div>
+
+  <div class="card" style="padding:16px;margin-top:12px">
+    <b style="font-size:14.5px">消息通知</b>
+    <label class="check" style="margin-top:12px"><input type="checkbox" checked> 公告推送</label>
+    <label class="check"><input type="checkbox" checked> 私信提醒</label>
+    <label class="check"><input type="checkbox" checked> 订单与悬赏状态</label>
+    <label class="check"><input type="checkbox"> 营销活动</label>
+    <p class="muted" style="margin:2px 0 0">关闭后消息仍会保留在消息列表中，只是不再主动提醒。</p>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,46 @@
+<view class="page">
+  <scroll-view class="flow" scroll-y="true" scroll-into-view="{{scrollTo}}" scroll-with-animation="true">
+    <view wx:for="{{msgs}}" wx:key="id" id="b{{item.id}}" class="mline {{item.me?'right':''}}">
+      <view class="bubble-msg {{item.system?'sys':''}} {{item.me?'me':''}}">{{item.body}}</view>
+
+      <!-- 订单卡 -->
+      <view wx:if="{{item.card.t=='order'}}" class="dealcard" data-id="{{item.card.id}}" bindtap="goOrder">
+        <view class="row between"><text class="dc-t">订单 #{{item.card.id}}</text><text class="tag">{{item.card.st_cn}}</text></view>
+        <view class="dc-b">{{item.card.title}}</view>
+        <view class="row between">
+          <text class="price">¥{{item.card.amount}}</text>
+          <text class="muted">× {{item.card.qty}}</text>
+        </view>
+      </view>
+
+      <!-- 求助卡 -->
+      <view wx:if="{{item.card.t=='help'}}" class="dealcard" data-id="{{item.card.id}}" bindtap="goContent">
+        <view class="row between"><text class="dc-t">求助单 #{{item.card.id}}</text><text class="tag">{{item.card.st_cn}}</text></view>
+        <view class="dc-b">{{item.card.title}}</view>
+        <view class="muted">帮助者：{{item.card.helper}} · 悬赏 ¥{{item.card.reward}}</view>
+      </view>
+
+      <!-- 还价卡 -->
+      <view wx:if="{{item.card.t=='offer'}}" class="dealcard">
+        <view class="row between">
+          <text class="dc-t">还价 ¥{{item.card.price}}</text>
+          <text class="tag">{{item.card.status=='open'?'待回应':(item.card.status=='accepted'?'已同意':(item.card.status=='rejected'?'已拒绝':'已失效'))}}</text>
+        </view>
+        <view class="dc-b">{{item.card.title}}</view>
+        <view class="row btns" wx:if="{{item.card.is_to && item.card.status=='open'}}">
+          <view class="btn small" data-id="{{item.card.id}}" bindtap="acceptCard">同意</view>
+          <view class="btn small gray" data-id="{{item.card.id}}" bindtap="rejectCard">不同意</view>
+        </view>
+      </view>
+
+      <view class="time">{{item.time}}</view>
+    </view>
+    <view class="pad"></view>
+  </scroll-view>
+
+  <view class="inputbar" wx:if="{{canReply}}">
+    <input class="msginput" placeholder="说点什么…" value="{{text}}" bindinput="onInput" confirm-type="send" bindconfirm="send" />
+    <view class="sendbtn" bindtap="send">发送</view>
+  </view>
+  <view class="inputbar disabled" wx:else>该会话不可回复</view>
+</view>

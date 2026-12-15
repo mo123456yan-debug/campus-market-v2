@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}第三方服务 · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap" style="padding-bottom:6px">
+  <h1 class="h1">第三方服务</h1>
+  <p class="muted" style="margin:0">校内合作服务入口，点击后跳转外部页面，平台不对其服务质量与资金安全负责。</p>
+</div>
+
+{% for group, items in groups.items() %}
+<div class="wrap" style="padding:8px 16px 0"><b style="font-size:13.5px;color:var(--ink2)">{{ group }}</b></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:8px 16px 4px">
+  {% for p in items %}
+  <a class="card" href="{{ url_for('third_go', pid=p['id']) }}" style="padding:14px">
+    <div style="width:34px;height:34px;border-radius:11px;background:var(--warn-soft);color:#a86800;display:grid;place-items:center;font-weight:800;margin-bottom:8px">{{ p['name'][:1] }}</div>
+    <b style="font-size:14px">{{ p['name'] }}</b>
+    <p class="muted" style="margin:4px 0 0;line-height:1.5">{{ p['intro'] or '点击进入' }}</p>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty"><div class="em">接</div>还没有上线的第三方服务</div>
+{% endfor %}
+{% endblock %}

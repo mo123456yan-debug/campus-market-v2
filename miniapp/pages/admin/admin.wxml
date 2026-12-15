@@ -1,0 +1,140 @@
+<scroll-view class="tabs" scroll-x="true">
+  <view class="tab {{tab=='audit'?'on':''}}" data-t="audit" bindtap="setTab">内容审核</view>
+  <view class="tab {{tab=='cats'?'on':''}}" data-t="cats" bindtap="setTab">分类</view>
+  <view class="tab {{tab=='users'?'on':''}}" data-t="users" bindtap="setTab">用户</view>
+  <view class="tab {{tab=='withdraw'?'on':''}}" data-t="withdraw" bindtap="setTab">提现</view>
+  <view class="tab {{tab=='partner'?'on':''}}" data-t="partner" bindtap="setTab">第三方</view>
+  <view class="tab {{tab=='dispute'?'on':''}}" data-t="dispute" bindtap="setTab">纠纷</view>
+  <view class="tab {{tab=='pay'?'on':''}}" data-t="pay" bindtap="setTab">支付配置</view>
+  <view class="tab {{tab=='notice'?'on':''}}" data-t="notice" bindtap="setTab">公告</view>
+</scroll-view>
+
+<view class="wrap">
+  <view class="card stats">
+    <view class="s"><view class="sv">{{stats.pending}}</view><view class="muted">待审核</view></view>
+    <view class="s"><view class="sv">{{stats.users}}</view><view class="muted">用户</view></view>
+    <view class="s"><view class="sv">{{stats.online}}</view><view class="muted">在线内容</view></view>
+    <view class="s"><view class="sv">{{stats.gmv}}</view><view class="muted">成交额</view></view>
+  </view>
+
+  <!-- 内容审核 -->
+  <block wx:if="{{tab=='audit'}}">
+    <view wx:for="{{contents}}" wx:key="id" class="card">
+      <view class="row between">
+        <text class="tag">{{item.form}}</text>
+        <text class="muted">{{item.cat}} · {{item.time}}</text>
+      </view>
+      <view class="body" data-id="{{item.id}}" bindtap="preview">{{item.body}}</view>
+      <view class="row between">
+        <text class="muted">{{item.nickname}}</text>
+        <view class="row">
+          <view class="btn small" data-kind="content" data-id="{{item.id}}" data-r="ok" bindtap="audit">通过</view>
+          <view class="btn small gray" data-kind="content" data-id="{{item.id}}" data-r="no" bindtap="audit">驳回</view>
+        </view>
+      </view>
+    </view>
+    <view wx:if="{{!contents.length}}" class="empty">没有待审核内容</view>
+  </block>
+
+  <!-- 分类 -->
+  <block wx:if="{{tab=='cats'}}">
+    <view class="card">
+      <view class="label">新增/修改分类</view>
+      <view class="field"><text>名称</text><input data-f="name" value="{{catForm.name}}" bindinput="onCatF" placeholder="如 校园卡" /></view>
+      <view class="field"><text>类型</text>
+        <picker range="{{['交易','求助','帖子']}}" value="{{catForm.form=='trade'?0:(catForm.form=='help'?1:2)}}" bindchange="catPick">
+          <view class="pick">{{catForm.form=='trade'?'交易':(catForm.form=='help'?'求助':'帖子')}}</view>
+        </picker>
+      </view>
+      <view class="field"><text>排序</text><input type="number" data-f="weight" value="{{catForm.weight}}" bindinput="onCatF" /></view>
+      <view class="btn mt" bindtap="saveCat">保存</view>
+    </view>
+    <view wx:for="{{cats}}" wx:key="id" class="card row between">
+      <view>
+        <view class="title">{{item.name}}<text class="tag" style="margin-left:10rpx">{{item.form}}</text></view>
+        <view class="muted">{{item.ctype}} · 排序 {{item.weight}} · 内容 {{item.cnt}} · {{item.visible?'显示':'隐藏'}}{{item.status=='archived'?' · 已归档':''}}</view>
+      </view>
+      <view class="row">
+        <view class="btn small plain" data-id="{{item.id}}" data-a="toggle" bindtap="catAction">显隐</view>
+        <view class="btn small gray" wx:if="{{item.ctype=='ops' && item.status!='archived'}}" data-id="{{item.id}}" data-a="archive" bindtap="catAction">归档</view>
+        <view class="btn small gray" wx:if="{{item.status=='archived'}}" data-id="{{item.id}}" data-a="restore" bindtap="catAction">恢复</view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 用户 -->
+  <block wx:if="{{tab=='users'}}">
+    <view wx:for="{{users}}" wx:key="id" class="card row between">
+      <view>
+        <view class="title">{{item.nickname}}<text class="tag" style="margin-left:10rpx">{{item.role}}</text></view>
+        <view class="muted">{{item.username}} · {{item.st}}</view>
+      </view>
+      <view class="btn small {{item.status=='active'?'gray':''}}" wx:if="{{item.role!='admin'}}" data-id="{{item.id}}" bindtap="toggleUser">{{item.status=='active'?'封禁':'解封'}}</view>
+    </view>
+  </block>
+
+  <!-- 提现 -->
+  <block wx:if="{{tab=='withdraw'}}">
+    <view wx:for="{{withdraws}}" wx:key="id" class="card">
+      <view class="row between"><text class="title">¥{{item.amount}}</text><text class="muted">{{item.time}}</text></view>
+      <view class="muted">{{item.nickname}} · {{item.channel}}</view>
+      <view class="row mt">
+        <view class="btn small" data-kind="withdraw" data-id="{{item.id}}" data-r="ok" bindtap="audit">已打款</view>
+        <view class="btn small gray" data-kind="withdraw" data-id="{{item.id}}" data-r="no" bindtap="audit">驳回</view>
+      </view>
+    </view>
+    <view wx:if="{{!withdraws.length}}" class="empty">没有待处理提现</view>
+  </block>
+
+  <!-- 第三方 -->
+  <block wx:if="{{tab=='partner'}}">
+    <view wx:for="{{partners}}" wx:key="id" class="card">
+      <view class="row between"><text class="title">{{item.name}}</text><text class="muted">{{item.nickname}}</text></view>
+      <view class="muted">{{item.url}}</view>
+      <view class="muted" wx:if="{{item.intro}}">{{item.intro}}</view>
+      <view class="row mt">
+        <view class="btn small" data-kind="partner" data-id="{{item.id}}" data-r="ok" bindtap="audit">通过</view>
+        <view class="btn small gray" data-kind="partner" data-id="{{item.id}}" data-r="no" bindtap="audit">拒绝</view>
+      </view>
+    </view>
+    <view wx:if="{{!partners.length}}" class="empty">没有待审核申请</view>
+  </block>
+
+  <!-- 纠纷 -->
+  <block wx:if="{{tab=='dispute'}}">
+    <view wx:for="{{disputes}}" wx:key="id" class="card">
+      <view class="row between"><text class="title">{{item.title}}</text><text class="tag">退款中</text></view>
+      <view class="muted">{{item.buyer}} · ¥{{item.amount}}</view>
+    </view>
+    <view wx:if="{{!disputes.length}}" class="empty">没有退款纠纷</view>
+  </block>
+
+  <!-- 支付配置 -->
+  <block wx:if="{{tab=='pay'}}">
+    <view class="card">
+      <view class="label">开关</view>
+      <view wx:for="{{flags}}" wx:key="k" class="srow">
+        <text>{{item.t}}</text>
+        <switch checked="{{pay[item.k]=='1'}}" data-k="{{item.k}}" bindchange="onPayFlag" />
+      </view>
+    </view>
+    <view class="card">
+      <view class="label">参数</view>
+      <view wx:for="{{fields}}" wx:key="k" class="field">
+        <text>{{item.t}}</text>
+        <input password="{{item.pw}}" data-k="{{item.k}}" value="{{pay[item.k]}}" bindinput="onPayInput" placeholder="{{item.ph}}" />
+      </view>
+      <view class="btn mt" bindtap="savePay">保存配置</view>
+      <view class="muted tip">填完小程序 AppID / AppSecret 后，小程序才能微信登录并做内容检测</view>
+    </view>
+  </block>
+
+  <!-- 公告 -->
+  <block wx:if="{{tab=='notice'}}">
+    <view class="card">
+      <view class="field"><text>标题</text><input data-f="title" value="{{notice.title}}" bindinput="onNotice" /></view>
+      <textarea class="ta" placeholder="公告内容" data-f="body" value="{{notice.body}}" bindinput="onNotice" />
+      <view class="btn mt" bindtap="sendNotice">发布并推送全体用户</view>
+    </view>
+  </block>
+</view>

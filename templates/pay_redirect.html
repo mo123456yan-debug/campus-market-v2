@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}正在跳转支付{% endblock %}
+{% block content %}
+<div class="wrap" style="padding-top:40px;text-align:center">
+  <p class="muted">正在跳转到收银台…</p>
+  <form id="pf" method="post" action="{{ action }}">
+    {% for k, v in params.items() %}
+    <input type="hidden" name="{{ k }}" value="{{ v }}">
+    {% endfor %}
+    <button class="btn" type="submit" style="margin-top:16px">如果没有自动跳转，点这里</button>
+  </form>
+  <p class="muted" style="margin-top:18px;font-size:12px">支付单号 {{ no }}</p>
+</div>
+<script>document.getElementById('pf').submit();</script>
+{% endblock %}

@@ -1,0 +1,33 @@
+<view class="wrap">
+  <view class="searchbar">
+    <input class="search" placeholder="搜一搜：台灯 / 代取 / 兼职" value="{{q}}" bindinput="onSearch" confirm-type="search" />
+  </view>
+
+  <scroll-view class="cats" scroll-x="true">
+    <view class="cat {{cat==0?'on':''}}" data-id="0" bindtap="onCat">全部</view>
+    <view wx:for="{{cats}}" wx:key="id" class="cat {{cat==item.id?'on':''}}" data-id="{{item.id}}" bindtap="onCat">{{item.name}}</view>
+  </scroll-view>
+
+  <view wx:for="{{notices}}" wx:key="title" class="notice">
+    <text class="notice-t">公告</text>{{item.title}}：{{item.body}}
+  </view>
+
+  <view class="feed">
+    <view wx:for="{{items}}" wx:key="id" class="item" data-id="{{item.id}}" bindtap="goDetail">
+      <view class="row">
+        <text class="tag">{{item.form_cn}}</text>
+        <text class="tag">{{item.cat}}</text>
+        <text class="tag" wx:if="{{item.form=='trade'}}">¥{{item.price}}</text>
+        <text class="tag money" wx:if="{{item.form=='help' && item.reward>0}}">悬赏 ¥{{item.reward}}</text>
+      </view>
+      <view class="body">{{item.excerpt}}</view>
+      <view class="row between meta">
+        <text class="muted">{{item.nickname}}{{item.college? ' · '+item.college : ''}}</text>
+        <text class="muted">{{item.time}} · {{item.views}} 次浏览</text>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{!loading && items.length==0}}" class="empty">还没有内容，去发布第一条吧</view>
+  <view wx:if="{{!logged}}" class="loginbar" bindtap="goLogin">登录后可还价、下单、聊天</view>
+</view>

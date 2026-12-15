@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}发布 · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap" style="padding-bottom:0">
+  <h1 class="h1">要发点什么</h1>
+  <p class="muted" style="margin:0 0 4px">选一个分类，进入对应表单。分类由后台配置，新增分类无需改代码。</p>
+</div>
+<div class="pgrid">
+  {% for c in cats %}
+  <a href="{{ url_for('publish_form', cid=c['id']) }}">
+    <div class="ic">{{ {'trade':'物','help':'求','post':'帖'}[c['form']] }}</div>
+    <b>{{ c['name'] }}</b>
+    <span>
+      {% if c['form'] == 'trade' %}可设规格、单价与库存
+      {% elif c['form'] == 'help' %}可挂悬赏，先托管后招募
+      {% else %}发一条纯信息{% endif %}
+    </span>
+  </a>
+  {% endfor %}
+</div>
+{% endblock %}

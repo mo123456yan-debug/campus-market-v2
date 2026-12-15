@@ -1,0 +1,16 @@
+<view class="wrap">
+  <view class="brand">
+    <view class="logo">校园集市</view>
+    <view class="muted">同校买卖 · 求助互助 · 还价成交</view>
+  </view>
+  <view class="card">
+    <view class="btn wx" bindtap="wxLogin">微信一键登录</view>
+    <view class="muted center mt2">或使用账号密码</view>
+    <view class="divider"></view>
+    <input class="input" placeholder="账号" value="{{username}}" bindinput="onUser" />
+    <input class="input mt" placeholder="密码（至少 6 位）" password="true" value="{{password}}" bindinput="onPwd" />
+    <view class="btn mt2" bindtap="submit">{{loading? '请稍候…' : (mode=='login'? '登录' : '注册并登录')}}</view>
+    <view class="muted center mt2" bindtap="switchMode">{{mode=='login'? '没有账号？去注册' : '已有账号？去登录'}}</view>
+  </view>
+  <view class="muted tip">用网页版注册过的账号可直接登录</view>
+</view>

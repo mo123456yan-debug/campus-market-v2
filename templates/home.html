@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}首页 · 校园集市{% endblock %}
+{% block content %}
+
+{% if notices %}
+<div class="notice">
+  <b>公告</b><span style="flex:1">{{ notices[0]['title'] }}</span>
+  <a class="muted" href="{{ url_for('msg_list') }}">全部</a>
+</div>
+{% endif %}
+
+<form action="{{ url_for('home') }}" method="get" style="padding:12px 16px 0">
+  <input type="text" name="q" value="{{ q }}" placeholder="搜闲置、求助、失物…" style="height:40px">
+</form>
+
+<div class="cats">
+  <a class="chip {{ 'on' if not cur }}" href="{{ url_for('home') }}">全部</a>
+  {% for c in cats %}
+  <a class="chip {{ 'on' if cur and cur['id'] == c['id'] }}" href="{{ url_for('home', cat=c['id']) }}">{{ c['name'] }}</a>
+  {% endfor %}
+  <a class="chip ext" href="{{ url_for('third') }}">第三方服务</a>
+</div>
+
+<div class="feed">
+{% for it in items %}
+  <a class="pcard" href="{{ url_for('content_detail', cid=it['id']) }}">
+    {% if it['cover'] %}
+      <img class="pc-img" src="{{ url_for('static', filename='uploads/' + it['cover']) }}" alt="">
+    {% endif %}
+    <div class="pc-body">{{ it['body']|excerpt(96) if it['body'] else it['title'] }}</div>
+    <div class="pc-foot">
+      <span class="tag {{ 'mint' if it['form']=='help' else ('pri' if it['form']=='trade' else '') }}">{{ it['cat_name'] }}</span>
+      <span class="pc-user">{{ it['nickname'] }}</span>
+      <span class="pc-time">{{ (it['bumped_at'] or it['created_at'])[5:16] }}</span>
+      <span class="pc-right">
+        {% if it['form'] == 'trade' %}
+          <b class="price"><small>¥</small>{{ '%.2f'|format(it['price']) }}</b>
+        {% elif it['form'] == 'help' %}
+          {% if it['reward'] and it['reward'] > 0 %}<b class="reward">悬赏 ¥{{ '%.2f'|format(it['reward']) }}</b>
+          {% else %}<span class="tag">互助</span>{% endif %}
+        {% endif %}
+        <span class="pc-views">{{ it['views'] }} 浏览</span>
+      </span>
+    </div>
+  </a>
+{% else %}
+  <div class="empty"><div class="em">空</div>还没有内容，换个分类看看</div>
+{% endfor %}
+</div>
+{% endblock %}

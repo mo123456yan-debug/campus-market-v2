@@ -1,0 +1,18 @@
+<view class="wrap">
+  <view class="tabs">
+    <view class="tab {{role=='buy'?'on':''}}" data-r="buy" bindtap="setRole">我买到的</view>
+    <view class="tab {{role=='sell'?'on':''}}" data-r="sell" bindtap="setRole">我卖出的</view>
+  </view>
+  <view wx:for="{{items}}" wx:key="id" class="card" data-id="{{item.id}}" bindtap="goOrder">
+    <view class="row between">
+      <text class="title">{{item.title}}</text>
+      <text class="tag">{{item.st}}</text>
+    </view>
+    <view class="row between mt">
+      <text class="muted">{{item.other}} · × {{item.qty}}</text>
+      <text class="price">¥{{item.amount}}</text>
+    </view>
+    <view class="muted">{{item.time}}</view>
+  </view>
+  <view wx:if="{{!items.length}}" class="empty">还没有订单</view>
+</view>

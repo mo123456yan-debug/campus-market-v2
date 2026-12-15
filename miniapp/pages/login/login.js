@@ -1,0 +1,49 @@
+const api = require('../../utils/api')
+Page({
+  data: { username: '', password: '', mode: 'login', loading: false },
+  onLoad() {},
+  onUser(e) { this.setData({ username: e.detail.value }) },
+  onPwd(e) { this.setData({ password: e.detail.value }) },
+  switchMode() { this.setData({ mode: this.data.mode === 'login' ? 'reg' : 'login' }) },
+  wxLogin() {
+    if (this.data.loading) return
+    this.setData({ loading: true })
+    wx.login({
+      success: (res) => {
+        if (!res.code) { this.setData({ loading: false }); return api.toast('微信登录失败') }
+        api.post('/api/wxlogin', { code: res.code, nickname: '微信用户' })
+          .then(r => this.done(r))
+          .catch(e => {
+            this.setData({ loading: false })
+            wx.showModal({
+              title: '微信登录暂不可用',
+              content: (e.msg || '') + '。可用下方账号密码登录。',
+              showCancel: false
+            })
+          })
+      },
+      fail: () => { this.setData({ loading: false }); api.toast('微信登录失败') }
+    })
+  },
+  submit() {
+    const { username, password, mode } = this.data
+    if (!username || !password) return api.toast('请填写账号和密码')
+    this.setData({ loading: true })
+    if (mode === 'reg') {
+      api.post('/api/register', { username, password, nickname: username })
+        .then(() => api.post('/api/login', { username, password }))
+        .then(r => this.done(r))
+        .catch(e => { this.setData({ loading: false }); api.toast(e.msg) })
+    } else {
+      api.post('/api/login', { username, password })
+        .then(r => this.done(r))
+        .catch(e => { this.setData({ loading: false }); api.toast(e.msg) })
+    }
+  },
+  done(r) {
+    getApp().setAuth(r.token, r.user)
+    this.setData({ loading: false })
+    wx.showToast({ title: '登录成功', icon: 'success' })
+    setTimeout(() => wx.switchTab({ url: '/pages/index/index' }), 500)
+  }
+})

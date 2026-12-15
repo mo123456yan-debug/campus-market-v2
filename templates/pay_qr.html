@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}微信支付{% endblock %}
+{% block content %}
+<div class="wrap" style="padding-top:28px;text-align:center">
+  <h1 class="h1">微信扫码支付</h1>
+  <div class="card" style="padding:18px">
+    {% if code_url %}
+    <div id="qr" style="width:220px;height:220px;margin:0 auto;display:flex;align-items:center;justify-content:center;
+         border:1px dashed #d7dae2;border-radius:12px;background:#fafbfd">
+      <div style="word-break:break-all;font-size:10px;color:#8b90a0;padding:10px">二维码加载中…</div>
+    </div>
+    <p class="muted" style="font-size:12px">用微信扫描二维码完成支付，完成后会自动跳转</p>
+    <p class="muted" style="font-size:11px;word-break:break-all">{{ code_url }}</p>
+    {% else %}
+    <p class="muted">未能获取支付二维码，请确认商户号与证书配置。</p>
+    {% endif %}
+  </div>
+  <p class="muted" style="font-size:12px;margin-top:14px">支付单号 {{ no }}</p>
+</div>
+{% if code_url %}
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script>
+try {
+  new QRCode(document.getElementById('qr'), {text: "{{ code_url }}", width: 200, height: 200});
+} catch (e) {
+  document.getElementById('qr').innerHTML = '<img alt="qr" width="200" src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent("{{ code_url }}") + '">';
+}
+let tries = 0;
+const timer = setInterval(async () => {
+  tries++;
+  try {
+    const r = await fetch("{{ url_for('pay_status', no=no) }}");
+    const d = await r.json();
+    if (d.paid) { clearInterval(timer); location.href = d.next; }
+  } catch (e) {}
+  if (tries > 100) clearInterval(timer);
+}, 2000);
+</script>
+{% endif %}
+{% endblock %}

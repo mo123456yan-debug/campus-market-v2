@@ -1,0 +1,86 @@
+<view class="wrap">
+  <view wx:if="{{!logged}}" class="card center" bindtap="goLogin">
+    <view class="title">未登录</view>
+    <view class="muted mt">点此登录，管理发布与订单</view>
+  </view>
+
+  <block wx:else>
+    <view class="card">
+      <view class="row">
+        <view class="avatar">{{avatar}}</view>
+        <view class="info">
+          <view class="title">{{user.nickname}}</view>
+          <view class="muted">{{user.username}}{{user.college? ' · '+user.college : ''}}</view>
+        </view>
+      </view>
+      <view class="divider"></view>
+      <view class="wallet">
+        <view class="w"><view class="wv">¥{{user.balance}}</view><view class="muted">可用余额</view></view>
+        <view class="w"><view class="wv">¥{{user.frozen}}</view><view class="muted">冻结中</view></view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="stats">
+        <view class="s"><view class="sv">{{stat.pub}}</view><view class="muted">发布</view></view>
+        <view class="s"><view class="sv">{{stat.buy}}</view><view class="muted">买入</view></view>
+        <view class="s"><view class="sv">{{stat.sell}}</view><view class="muted">卖出</view></view>
+        <view class="s"><view class="sv">{{stat.help}}</view><view class="muted">接单</view></view>
+      </view>
+    </view>
+
+    <view class="card nav">
+      <view class="navrow" data-url="/pages/wallet/wallet" bindtap="goPage"><text>我的钱包</text><text class="muted">充值与提现 ›</text></view>
+      <view class="navrow" data-url="/pages/orders/orders" bindtap="goPage"><text>我的订单</text><text class="muted">买到的 / 卖出的 ›</text></view>
+      <view class="navrow" data-url="/pages/helps/helps" bindtap="goPage"><text>我的求助</text><text class="muted">发布的 / 接的 ›</text></view>
+      <view class="navrow" data-url="/pages/partner/partner" bindtap="goPage"><text>合作伙伴</text><text class="muted">申请接入 ›</text></view>
+      <view class="navrow" data-url="/pages/settings/settings" bindtap="goPage"><text>设置</text><text class="muted">昵称 / 密码 / 实名 ›</text></view>
+    </view>
+
+    <view class="card" wx:if="{{isAdmin}}">
+      <view class="label">管理员后台</view>
+      <view class="adminrow" data-tab="audit" bindtap="openAdmin">
+        <text>内容审核</text><text class="muted">待审核内容通过 / 驳回</text>
+      </view>
+      <view class="adminrow" data-tab="pay" bindtap="openAdmin">
+        <text>支付与小程序配置</text><text class="muted">AppID、AppSecret、微信支付</text>
+      </view>
+      <view class="adminrow" data-tab="cats" bindtap="openAdmin">
+        <text>分类管理</text><text class="muted">增删分类、显隐</text>
+      </view>
+      <view class="adminrow" data-tab="notice" bindtap="openAdmin">
+        <text>发布公告</text><text class="muted">推送全体用户</text>
+      </view>
+      <view class="adminrow" data-tab="users" bindtap="openAdmin">
+        <text>用户管理</text><text class="muted">封禁 / 解封</text>
+      </view>
+      <view class="adminrow" data-tab="withdraw" bindtap="openAdmin">
+        <text>提现审核</text><text class="muted">打款 / 驳回</text>
+      </view>
+      <view class="adminrow" data-tab="partner" bindtap="openAdmin">
+        <text>第三方申请</text><text class="muted">通过 / 拒绝</text>
+      </view>
+      <view class="adminrow" data-tab="dispute" bindtap="openAdmin">
+        <text>纠纷订单</text><text class="muted">退款中订单</text>
+      </view>
+    </view>
+
+    <view class="label">我的发布</view>
+    <view wx:for="{{items}}" wx:key="id" class="card item" data-id="{{item.id}}" bindtap="goDetail">
+      <view class="row between">
+        <text class="tag">{{item.form_cn}}</text>
+        <text class="muted">{{item.audit_cn}} · {{item.status=='open'?'进行中':'已结束'}}</text>
+      </view>
+      <view class="body ell">{{item.body}}</view>
+      <view class="row between">
+        <text class="muted" wx:if="{{item.price>0}}">¥{{item.price}}</text>
+        <text class="muted" wx:elif="{{item.reward>0}}">悬赏 ¥{{item.reward}}</text>
+        <text class="muted" wx:else>无金额</text>
+        <view class="btn small plain" wx:if="{{item.can_bump}}" data-id="{{item.id}}" catchtap="bump">刷新排前</view>
+      </view>
+    </view>
+    <view wx:if="{{items.length==0}}" class="empty">还没有发布</view>
+
+    <view class="btn gray mt2" bindtap="logout">退出登录</view>
+  </block>
+</view>

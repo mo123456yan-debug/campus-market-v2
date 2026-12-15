@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}消息 · 校园集市{% endblock %}
+{% block content %}
+<div style="padding:14px 16px 4px">
+  <h1 class="h1" style="margin:0">消息</h1>
+</div>
+
+{% set n_doing = pin['orders']|length + pin['helps']|length %}
+{% set n_offer = pin['offers']|length %}
+{% if n_doing or n_offer or deals %}
+<details class="msgorders" {{ 'open' if n_offer }}>
+  <summary class="mo-sum">
+    <span class="mo-ico">单</span>
+    <span class="mo-main">
+      <b>消息订单</b>
+      <em>
+        {% if n_doing %}进行中 {{ n_doing }} 单{% endif %}
+        {% if n_offer %}{{ ' · ' if n_doing }}待回应还价 {{ n_offer }} 条{% endif %}
+        {% if not n_doing and not n_offer %}暂无进行中的单{% endif %}
+        {% if deals %} · 交易会话 {{ deals|length }}{% endif %}
+      </em>
+    </span>
+    {% if deal_unread + n_offer %}<i class="mo-badge">{{ deal_unread + n_offer }}</i>{% endif %}
+    <span class="mo-arw">›</span>
+  </summary>
+
+  <div class="mo-body">
+    {% for f in pin['offers'] %}
+    <a class="morow" href="{{ url_for('chat', cid=f['conv_id']) }}">
+      <div class="mr-main">
+        <div class="mr-t">{{ f['from_name'] }} 还价 ¥{{ '%.2f'|format(f['price']) }} <span class="tag">待回应</span></div>
+        <div class="mr-s">{{ f['title']|excerpt(20) }} · 原价 ¥{{ '%.2f'|format(f['base_price']) }}</div>
+      </div>
+      <span class="mr-go">去回应</span>
+    </a>
+    {% endfor %}
+
+    {% for o in pin['orders'] %}
+    <div class="morow">
+      <div class="mr-main">
+        <div class="mr-t">{% if o['buyer_id'] == g.user['id'] %}向 {{ o['seller_name'] }} 买{% else %}{{ o['buyer_name'] }} 买了你的{% endif %} <b>¥{{ '%.2f'|format(o['amount']) }}</b>
+          <span class="tag {{ 'mint' if o['status'] in ('paid','shipped') else '' }}">{{ ORDER_ST.get(o['status'], o['status']) }}</span></div>
+        <div class="mr-s">{{ o['title']|excerpt(20) }} · {{ o['qty'] }} 件 · 单号 {{ o['id'] }}</div>
+      </div>
+      <div class="mr-act">
+        {% if o['buyer_id'] == g.user['id'] and o['status'] == 'unpaid' %}
+          <a class="btn sm" href="{{ url_for('order_pay', oid=o['id']) }}">去付款</a>
+        {% elif o['buyer_id'] == g.user['id'] and o['status'] in ('paid','shipped') %}
+          <form method="post" action="{{ url_for('order_action', oid=o['id'], action='confirm') }}"><button class="btn sm mint">确认履约完毕</button></form>
+        {% elif o['seller_id'] == g.user['id'] and o['status'] == 'paid' %}
+          <form method="post" action="{{ url_for('order_action', oid=o['id'], action='ship') }}"><button class="btn sm">我已交付</button></form>
+        {% endif %}
+        <a class="btn sm ghost" href="{{ url_for('chat', cid=(deal_conv_id(o['content_id'], o['owner_id'], o['buyer_id']))) }}">会话</a>
+      </div>
+    </div>
+    {% endfor %}
+
+    {% for ho in pin['helps'] %}
+    <div class="morow">
+      <div class="mr-main">
+        <div class="mr-t">{{ ho['title']|excerpt(18) }} <span class="tag mint">{{ HELP_ST.get(ho['status'], ho['status']) }}</span></div>
+        <div class="mr-s">帮助者 {{ ho['helper_name'] }} · 单号 {{ ho['id'] }}</div>
+      </div>
+      <div class="mr-act">
+        {% if ho['helper_id'] == g.user['id'] and ho['status'] == 'working' %}
+          <form method="post" action="{{ url_for('help_action', hid=ho['id'], action='submit') }}"><button class="btn sm">我已完成后提交</button></form>
+        {% elif ho['owner_id'] == g.user['id'] and ho['status'] == 'submitted' %}
+          <form method="post" action="{{ url_for('help_action', hid=ho['id'], action='confirm') }}"><button class="btn sm mint">确认履约完毕</button></form>
+        {% endif %}
+        <a class="btn sm ghost" href="{{ url_for('chat', cid=(deal_conv_id(ho['content_id'], ho['owner_id'], ho['helper_id']))) }}">会话</a>
+      </div>
+    </div>
+    {% endfor %}
+
+    {% if deals %}
+    <div class="mo-sub">交易会话</div>
+    {% for cv in deals %}
+    <a class="morow slim" href="{{ url_for('chat', cid=cv['id']) }}">
+      <div class="mr-main">
+        <div class="mr-t">{{ cv['title'] }}</div>
+        <div class="mr-s">{{ cv['last_msg'] or '暂无消息' }}</div>
+      </div>
+      <div class="mr-act">
+        <em class="mr-time">{{ cv['last_at'][5:16] if cv['last_at'] else '' }}</em>
+        {% if cv['unread'] %}<i class="mo-badge sm">{{ cv['unread'] }}</i>{% endif %}
+      </div>
+    </a>
+    {% endfor %}
+    {% endif %}
+  </div>
+</details>
+{% endif %}
+
+{% for cv in others %}
+<a class="conv" href="{{ url_for('chat', cid=cv['id']) }}">
+  <div class="ava {{ 'sys' if cv['kind'] != 'private' }}">
+    {{ {'notice':'公','order':'单','aftersale':'售','deal':'谈','private':cv['title'][:1]}.get(cv['kind'], '信') }}
+  </div>
+  <div class="mid">
+    <b>{{ cv['title'] or '会话' }}</b>
+    <p>{{ cv['last_msg'] or '暂无消息' }}</p>
+  </div>
+  <div class="right">
+    <em>{{ cv['last_at'][5:16] if cv['last_at'] else '' }}</em>
+    {% if cv['unread'] %}<i>{{ cv['unread'] if cv['unread'] < 100 else '99+' }}</i>{% endif %}
+  </div>
+</a>
+{% else %}
+{% if not deals and not pin['orders'] and not pin['helps'] and not pin['offers'] %}
+<div class="empty"><div class="em">信</div>还没有消息，交易、悬赏与公告都会出现在这里</div>
+{% endif %}
+{% endfor %}
+
+<div class="foot">公告与系统通知由平台发出，不可回复</div>
+{% endblock %}

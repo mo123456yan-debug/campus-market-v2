@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block title %}{{ c['title'] }} · 校园集市{% endblock %}
+{% block content %}
+
+{% if c['audit'] != 'online' %}
+<div style="background:#fff5e6;color:#a86800;padding:9px 16px;font-size:13px;text-align:center">
+  {{ '该内容待管理员审核，仅你自己可见' if c['audit'] == 'pending' else '该内容未通过审核' }}
+</div>
+{% endif %}
+
+<div class="gal {{ '' if c['cover'] else 'plain' }}">
+  {% if c['cover'] %}<img src="{{ url_for('static', filename='uploads/' + c['cover']) }}" alt="">
+  {% else %}{{ {'trade':'物','help':'求','post':'帖'}[c['form']] }}{% endif %}
+</div>
+
+<div class="sheet">
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+    <span class="tag {{ 'mint' if c['form']=='help' else ('pri' if c['form']=='trade' else '') }}">{{ FORMS[c['form']] }}</span>
+    {% if c['status'] != 'open' %}<span class="tag">已结束</span>{% endif %}
+    <span class="muted">{{ c['views'] }} 次浏览</span>
+  </div>
+
+  <h1 style="font-size:17px;margin:0 0 10px;letter-spacing:-.3px;line-height:1.7;font-weight:600;white-space:pre-wrap">{{ c['body'] or c['title'] }}</h1>
+
+  {% if c['form'] == 'trade' and skus %}
+    <div class="price" style="font-size:26px"><small>¥</small>{{ '%.2f'|format(skus[0]['price']) }}
+      {% if skus|length > 1 %}<span style="font-size:12px;color:var(--ink3);font-weight:500"> 起</span>{% endif %}
+    </div>
+  {% elif c['form'] == 'help' and h %}
+    {% if h['reward'] > 0 %}
+      <div style="color:var(--mint);font-weight:800;font-size:24px">悬赏 ¥{{ '%.2f'|format(h['reward']) }}</div>
+      <div class="muted">{{ '报酬已托管' if h['escrowed'] else '报酬未托管，暂不公开招募' }}</div>
+    {% else %}
+      <div class="tag mint" style="font-size:13px;padding:5px 10px">纯互助 · 无报酬</div>
+    {% endif %}
+  {% endif %}
+
+  {% if scope and ostate and not owner %}
+  <div class="offbar">
+    {% set my = ostate.my %}
+    {% if my and my['status'] == 'open' %}
+      <div class="offstate wait">已还价 <b>¥{{ '%.2f'|format(my['price']) }}</b>，等待对方回应（24 小时内有效）</div>
+    {% elif my and my['status'] == 'rejected' %}
+      <div class="offstate no">对方不同意你的还价 ¥{{ '%.2f'|format(my['price']) }}，可重新还价{% if ostate.quota %}（还剩 {{ ostate.quota }} 次）{% endif %}</div>
+    {% elif my and my['status'] == 'accepted' %}
+      <div class="offstate ok">对方已同意 ¥{{ '%.2f'|format(my['price']) }}，订单已生成</div>
+    {% elif my and my['status'] == 'expired' %}
+      <div class="offstate no">上次还价已过期，可重新还价</div>
+    {% endif %}
+
+    {% if ostate.can %}
+    <details class="offerbox">
+      <summary class="obtn">{% if my and my['status'] in ('rejected','expired','cancelled') %}重新还价{% elif c['form'] == 'help' %}我要加价{% else %}我要还价{% endif %}</summary>
+      <form method="post" action="{{ url_for('offer_create', cid=c['id']) }}" class="ofform">
+        {% if skus and skus|length > 1 %}
+        <label class="muted">规格</label>
+        <select name="sku_id">
+          {% for s in skus %}<option value="{{ s['id'] }}" {{ 'disabled' if s['stock'] <= 0 }}>{{ s['name'] }} · ¥{{ '%.2f'|format(s['price']) }}</option>{% endfor %}
+        </select>
+        {% elif skus %}
+        <input type="hidden" name="sku_id" value="{{ skus[0]['id'] }}">
+        {% endif %}
+        <label class="muted">{% if c['form'] == 'help' %}我的要价{% else %}我的报价{% endif %}</label>
+        <input type="number" name="price" step="0.01" min="{{ scope['min'] }}" max="{{ scope['max'] }}"
+               placeholder="¥{{ '%.2f'|format(scope['min']) }} ~ ¥{{ '%.2f'|format(scope['max']) }}" required>
+        <input type="text" name="note" maxlength="60" placeholder="说一句（选填，如“今天就能自提”）">
+        <button class="btn block" type="submit">发出还价</button>
+        <p class="muted" style="margin:8px 0 0">{{ scope['tip'] }}；有效区间 ¥{{ '%.2f'|format(scope['min']) }} ~ ¥{{ '%.2f'|format(scope['max']) }}，24 小时内最多 3 次</p>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="hr"></div>
+  <div class="kv"><span>发布者</span><span>{{ c['nickname'] }}{% if c['college'] %} · {{ c['college'] }}{% endif %}</span></div>
+  <div class="kv"><span>发布时间</span><span>{{ c['created_at'][:16] }}</span></div>
+  {% if c['contact'] %}<div class="kv"><span>联系方式</span><span>{{ c['contact'] }}</span></div>{% endif %}
+  {% if c['form'] == 'help' and h %}
+    <div class="kv"><span>名额</span><span>{{ h['taken'] }} / {{ h['quota'] }}</span></div>
+    {% if h['deadline'] %}<div class="kv"><span>截止</span><span>{{ h['deadline'] }}</span></div>{% endif %}
+  {% endif %}
+
+  {% if owner and open_offers %}
+  <div class="offbar">
+    <div class="offstate wait">有 {{ open_offers|length }} 条待回应还价，同意后立即按该价成交</div>
+    {% for f in open_offers %}
+    <div class="ofrow">
+      <div class="r-main">
+        <div class="r-t">{{ f['nickname'] }} 还价 <b>¥{{ '%.2f'|format(f['price']) }}</b></div>
+        <div class="r-s">原 {{ '%.2f'|format(f['base_price']) }} · {{ f['created_at'][5:16] }} 前{% if f['note'] %} · “{{ f['note'] }}”{% endif %}</div>
+      </div>
+      <form method="post" action="{{ url_for('offer_accept', oid=f['id']) }}"><button class="btn sm mint">同意</button></form>
+      <form method="post" action="{{ url_for('offer_reject', oid=f['id']) }}"><button class="btn sm ghost">拒绝</button></form>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if c['form'] == 'trade' %}
+  <form method="post" action="{{ url_for('order_create') }}" style="margin-top:16px">
+    <input type="hidden" name="content_id" value="{{ c['id'] }}">
+    {% if skus|length > 1 %}
+      <div class="muted" style="margin-bottom:2px">选择规格</div>
+      <div class="sku">
+        {% for s in skus %}
+        <label>
+          <input type="radio" name="sku_id" value="{{ s['id'] }}" {{ 'checked' if loop.first }} {{ 'disabled' if s['stock'] <= 0 }}>
+          <span class="{{ 'out' if s['stock'] <= 0 }}">{{ s['name'] }} · ¥{{ '%.2f'|format(s['price']) }}{% if s['stock'] <= 0 %} 售罄{% endif %}</span>
+        </label>
+        {% endfor %}
+      </div>
+    {% else %}
+      <input type="hidden" name="sku_id" value="{{ skus[0]['id'] }}">
+      <div class="muted">库存 {{ skus[0]['stock'] }} 件</div>
+    {% endif %}
+    <div style="display:flex;gap:10px;align-items:center;margin:14px 0">
+      <span class="muted">数量</span>
+      <input type="number" name="qty" value="1" min="1" style="width:90px;height:38px">
+    </div>
+    {% if owner %}
+      <button class="btn ghost block" disabled>这是你自己发布的商品</button>
+    {% elif c['status'] != 'open' %}
+      <button class="btn block" disabled>已售罄</button>
+    {% else %}
+      <button class="btn block" type="submit">立即购买（平台托管货款）</button>
+    {% endif %}
+  </form>
+
+  {% elif c['form'] == 'help' %}
+    {% if owner %}
+      {% if h['reward'] > 0 and not h['escrowed'] %}
+        <a class="btn block mint" href="{{ url_for('help_escrow', cid=c['id']) }}" style="margin-top:16px">去托管悬赏 ¥{{ '%.2f'|format(h['reward']) }}</a>
+      {% endif %}
+      <div class="muted" style="margin-top:12px">接单情况</div>
+      {% for ho in hos %}
+      <div class="row" style="padding:11px 0;border-bottom:1px dashed var(--line)">
+        <div class="r-main">
+          <div class="r-t">{{ ho['nickname'] }}</div>
+          <div class="r-s">{{ {'working':'进行中','submitted':'已提交待你确认','done':'已结算','closed':'已关闭'}[ho['status']] }}</div>
+        </div>
+        {% if ho['status'] == 'submitted' %}
+        <form method="post" action="{{ url_for('help_action', hid=ho['id'], action='confirm') }}">
+          <button class="btn sm mint" type="submit">确认完成</button>
+        </form>
+        <form method="post" action="{{ url_for('help_action', hid=ho['id'], action='dispute') }}">
+          <button class="btn sm ghost" type="submit">有异议</button>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}
+        <p class="muted">还没有人接单</p>
+      {% endfor %}
+    {% else %}
+      {% set my = hos|selectattr('helper_id','equalto', g.user['id'] if g.user else -1)|list %}
+      {% if my and my[0]['status'] in ('working','submitted') %}
+        {% if my[0]['status'] == 'working' %}
+        <form method="post" action="{{ url_for('help_action', hid=my[0]['id'], action='submit') }}" style="margin-top:16px">
+          <button class="btn block" type="submit">我已完成后，提交等待确认</button>
+        </form>
+        {% else %}
+        <button class="btn block" disabled style="margin-top:16px">已提交，等待发布者确认（72 小时自动确认）</button>
+        {% endif %}
+      {% elif h['taken'] >= h['quota'] %}
+        <button class="btn block" disabled style="margin-top:16px">名额已满</button>
+      {% elif h['reward'] > 0 and not h['escrowed'] %}
+        <button class="btn block" disabled style="margin-top:16px">悬赏尚未托管</button>
+      {% elif c['status'] != 'open' %}
+        <button class="btn block" disabled style="margin-top:16px">已结束</button>
+      {% else %}
+        <form method="post" action="{{ url_for('help_take', cid=c['id']) }}" style="margin-top:16px">
+          <button class="btn block mint" type="submit">我要帮助{% if h['reward'] > 0 %}（可得 ¥{{ '%.2f'|format(h['reward']) }}）{% endif %}</button>
+        </form>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+
+  {% if g.user and not owner %}
+  <form method="post" action="{{ url_for('msg_start', uid=c['user_id']) }}" style="margin-top:10px">
+    <button class="btn ghost block" type="submit">私信发布者</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if c['form'] == 'post' %}
+<div style="background:#fff;margin-top:10px;padding:16px">
+  <b style="font-size:14.5px">评论 {{ comments|length }}</b>
+  {% for cm in comments %}
+  <div style="padding:12px 0;border-bottom:1px solid var(--line)">
+    <div class="muted">{{ cm['nickname'] }} · {{ cm['created_at'][:16] }}</div>
+    <div style="font-size:14px;margin-top:2px">{{ cm['body'] }}</div>
+  </div>
+  {% endfor %}
+  {% if g.user %}
+  <form method="post" action="{{ url_for('comment', cid=c['id']) }}" style="display:flex;gap:8px;margin-top:14px">
+    <input type="text" name="body" placeholder="说点什么…" maxlength="300">
+    <button class="btn" type="submit">发送</button>
+  </form>
+  {% else %}
+  <p class="muted" style="margin-top:12px"><a href="{{ url_for('login', next=request.path) }}" style="color:var(--pri)">登录</a>后可以评论</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

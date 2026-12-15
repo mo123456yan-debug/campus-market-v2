@@ -1,0 +1,36 @@
+<view class="wrap">
+  <view class="card">
+    <view class="label">选分类</view>
+    <picker range="{{cats}}" range-key="name" value="{{catIndex}}" bindchange="pickCat">
+      <view class="picker">
+        <text>{{cats[catIndex].name}} · {{cats[catIndex].form}}</text>
+        <text class="muted">切换</text>
+      </view>
+    </picker>
+  </view>
+
+  <view class="card">
+    <view class="label">想说的话</view>
+    <textarea class="ta" placeholder="写清楚要卖/要帮忙的内容、时间地点、价格…" value="{{text}}" bindinput="onText" maxlength="800" />
+    <view class="muted">标题自动取正文前 40 字</view>
+  </view>
+
+  <view class="card" wx:if="{{form=='trade'}}">
+    <view class="row between"><text class="label">价格</text><input class="input s" type="digit" placeholder="0.00" value="{{price}}" bindinput="onPrice" /></view>
+    <view class="row between mt"><text class="label">库存</text><input class="input s" type="number" placeholder="1" value="{{stock}}" bindinput="onStock" /></view>
+  </view>
+
+  <view class="card" wx:if="{{form=='help'}}">
+    <view class="row between"><text class="label">悬赏</text><input class="input s" type="digit" placeholder="0 表示纯互助" value="{{reward}}" bindinput="onReward" /></view>
+    <view class="row between mt"><text class="label">名额</text><input class="input s" type="number" placeholder="1" value="{{quota}}" bindinput="onQuota" /></view>
+    <view class="row between mt"><text class="label">截止</text><input class="input s wide" placeholder="如 本周五" value="{{deadline}}" bindinput="onDeadline" /></view>
+  </view>
+
+  <view class="card">
+    <view class="label">联系方式（选填）</view>
+    <input class="input" placeholder="微信 / 手机 / QQ" value="{{contact}}" bindinput="onContact" />
+  </view>
+
+  <view class="btn" bindtap="submit">{{submitting? '提交中…' : '提交发布'}}</view>
+  <view class="muted center">发布后需管理员审核，通过即在首页展示</view>
+</view>

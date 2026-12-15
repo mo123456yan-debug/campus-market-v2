@@ -1,0 +1,17 @@
+.tabs { white-space: nowrap; background: #fff; padding: 16rpx 16rpx 8rpx; position: sticky; top: 0; z-index: 5; }
+.tab { display: inline-block; padding: 12rpx 24rpx; background: #f5f5f5; border-radius: 30rpx; margin: 0 10rpx 10rpx 0; font-size: 25rpx; }
+.tab.on { background: #1a1a1a; color: #fff; }
+.stats { display: flex; }
+.s { flex: 1; text-align: center; }
+.sv { font-size: 34rpx; font-weight: 700; }
+.body { font-size: 27rpx; line-height: 1.6; margin: 14rpx 0; }
+.label { font-size: 26rpx; font-weight: 600; margin-bottom: 12rpx; }
+.field { display: flex; align-items: center; padding: 18rpx 0; border-bottom: 1rpx solid #f5f5f5; font-size: 26rpx; }
+.field text { width: 240rpx; color: #666; flex-shrink: 0; }
+.field input { flex: 1; text-align: right; font-size: 26rpx; }
+.pick { background: #f7f7f7; padding: 12rpx 24rpx; border-radius: 8rpx; }
+.srow { display: flex; justify-content: space-between; align-items: center; padding: 16rpx 0; font-size: 26rpx; border-bottom: 1rpx solid #f5f5f5; }
+.ta { width: 100%; height: 200rpx; background: #f7f7f7; border-radius: 10rpx; padding: 20rpx; font-size: 27rpx; box-sizing: border-box; margin-top: 14rpx; }
+.mt { margin-top: 22rpx; }
+.row .btn { margin-left: 12rpx; }
+.tip { margin-top: 14rpx; font-size: 22rpx; }

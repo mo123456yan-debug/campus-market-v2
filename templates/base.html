@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{% block title %}校园集市{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=7">
+</head>
+<body>
+<div class="app {% block appclass %}{% endblock %}">
+  <header class="nav">
+    <a class="logo" href="{{ url_for('home') }}"><i>集</i> 校园集市</a>
+    <span class="sp"></span>
+    {% block navright %}
+      {% if g.user %}
+        <a class="lnk" href="{{ url_for('me') }}">{{ g.user['nickname'] }}</a>
+      {% else %}
+        <a class="lnk" href="{{ url_for('login') }}">登录</a>
+      {% endif %}
+    {% endblock %}
+  </header>
+
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% if msgs %}
+    <div class="flash" id="flash">
+      {% for cat, m in msgs %}<div class="{{ cat }}">{{ m }}</div>{% endfor %}
+    </div>
+    {% endif %}
+  {% endwith %}
+
+  {% block content %}{% endblock %}
+
+  {% block tabbar %}
+  <nav class="tabbar">
+    <a href="{{ url_for('home') }}" class="{{ 'on' if request.endpoint in ('home','content_detail','third') }}">
+      <b>首</b>首页</a>
+    <a href="{{ url_for('publish') }}" class="{{ 'on' if request.endpoint in ('publish','publish_form') }}">
+      <b>发</b>发布</a>
+    <a href="{{ url_for('msg_list') }}" class="{{ 'on' if request.endpoint in ('msg_list','chat') }}">
+      <b>信</b>消息{% if unread_total %}<span class="dot">{{ unread_total if unread_total < 100 else '99+' }}</span>{% endif %}</a>
+    <a href="{{ url_for('me') }}" class="{{ 'on' if request.endpoint in ('me','wallet','settings','my_orders','my_contents','my_helps','partner_center') }}">
+      <b>我</b>我的</a>
+  </nav>
+  {% endblock %}
+</div>
+<script>
+  setTimeout(function(){var f=document.getElementById('flash');
+    if(f){f.style.transition='opacity .4s';f.style.opacity=0;setTimeout(function(){f.remove()},400)}},2600);
+</script>
+</body>
+</html>

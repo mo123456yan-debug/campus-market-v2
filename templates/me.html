@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}我的 · 校园集市{% endblock %}
+{% block content %}
+
+<div class="profile">
+  <div class="row">
+    <div class="ava">{{ g.user['nickname'][:1] }}</div>
+    <div style="flex:1">
+      <h2>{{ g.user['nickname'] }}
+        {% if g.user['role'] == 'admin' %}<span class="tag" style="background:rgba(255,255,255,.22);color:#fff">管理员</span>
+        {% elif g.user['role'] == 'partner' %}<span class="tag" style="background:rgba(255,255,255,.22);color:#fff">合伙人</span>{% endif %}
+      </h2>
+      <p>{{ g.user['school'] or '未填写学校' }}{% if g.user['college'] %} · {{ g.user['college'] }}{% endif %}</p>
+    </div>
+  </div>
+</div>
+
+<div class="money-card">
+  <div class="amts">
+    <div><b>¥{{ '%.2f'|format(w['available']) }}</b><span>可用余额</span></div>
+    <div><b>¥{{ '%.2f'|format(w['frozen']) }}</b><span>冻结中</span></div>
+  </div>
+  <div class="ops">
+    <a class="btn" href="{{ url_for('wallet') }}">充值</a>
+    <a class="btn ghost" href="{{ url_for('wallet') }}">提现</a>
+    <a class="btn ghost" href="{{ url_for('wallet') }}">明细</a>
+  </div>
+</div>
+
+<div class="menu">
+  <a href="{{ url_for('my_contents') }}"><i>发</i>我的发布<span class="arrow">{{ stat['pub'] }} ›</span></a>
+  <a href="{{ url_for('my_orders', role='buy') }}"><i>买</i>我买到的<span class="arrow">{{ stat['buy'] }} ›</span></a>
+  <a href="{{ url_for('my_orders', role='sell') }}"><i>卖</i>我卖出的<span class="arrow">{{ stat['sell'] }} ›</span></a>
+  <a href="{{ url_for('my_helps') }}"><i>助</i>我的求助与帮助<span class="arrow">{{ stat['help'] }} ›</span></a>
+  <a href="{{ url_for('partner_center') }}"><i>接</i>第三方接入{% if g.user['role'] in ('partner','admin') %}<span class="arrow">合伙人 ›</span>{% else %}<span class="arrow">申请 ›</span>{% endif %}</a>
+  <a href="{{ url_for('settings') }}"><i>设</i>设置<span class="arrow">›</span></a>
+  {% if g.user['role'] == 'admin' %}
+  <a href="{{ url_for('admin') }}"><i>管</i>管理后台<span class="arrow">›</span></a>
+  {% endif %}
+</div>
+
+<div class="menu">
+  <a href="{{ url_for('logout') }}"><i>退</i>退出登录</a>
+</div>
+<div class="foot">校园集市 V2 · 交易与悬赏均由平台托管资金</div>
+{% endblock %}

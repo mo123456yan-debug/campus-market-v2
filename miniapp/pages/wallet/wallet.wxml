@@ -1,0 +1,40 @@
+<view class="wrap">
+  <view class="card top">
+    <view class="muted">可用余额</view>
+    <view class="big">¥{{available}}</view>
+    <view class="muted">冻结中 ¥{{frozen}}</view>
+  </view>
+
+  <view class="card">
+    <view class="tabs">
+      <view class="tab {{mode=='recharge'?'on':''}}" data-m="recharge" bindtap="setMode">充值</view>
+      <view class="tab {{mode=='withdraw'?'on':''}}" data-m="withdraw" bindtap="setMode">提现</view>
+    </view>
+    <input class="input big-in" type="digit" placeholder="{{mode=='recharge'?'充值金额（1-500）':'提现金额（≥1）'}}" value="{{amount}}" bindinput="onAmount" />
+    <block wx:if="{{mode=='recharge'}}">
+      <view class="label">支付方式</view>
+      <view wx:for="{{channels}}" wx:key="k" class="opt {{channel==item.k?'on':''}}" data-k="{{item.k}}" bindtap="pickChannel">
+        <text>{{item.name}}</text><text class="muted">{{item.desc}}</text>
+      </view>
+    </block>
+    <view wx:else class="muted tip">{{realname? '提现到微信/支付宝，T+1 审核打款' : '提现需先在「设置」填写真实姓名'}}</view>
+    <view class="btn mt" bindtap="submit">{{mode=='recharge'?'立即充值':'申请提现'}}</view>
+  </view>
+
+  <view class="card" wx:if="{{withdrawals.length}}">
+    <view class="label">提现记录</view>
+    <view wx:for="{{withdrawals}}" wx:key="id" class="lrow">
+      <text>¥{{item.amount}} · {{item.channel}}</text>
+      <text class="muted">{{item.st}} · {{item.time}}</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="label">余额流水</view>
+    <view wx:for="{{logs}}" wx:key="id" class="lrow">
+      <text>{{item.kind}}</text>
+      <text class="{{item.type=='recharge'||item.type=='unfreeze'||item.type=='in'?'in':'out'}}">{{item.type=='recharge'||item.type=='unfreeze'||item.type=='in'?'+':'-'}}{{item.amount}}</text>
+    </view>
+    <view wx:if="{{!logs.length}}" class="muted">暂无流水</view>
+  </view>
+</view>

@@ -1,0 +1,15 @@
+.fold { padding: 0; overflow: hidden; }
+.fold-h { display: flex; align-items: center; justify-content: space-between; padding: 26rpx 24rpx; }
+.fold-t { font-size: 30rpx; font-weight: 600; margin-bottom: 6rpx; }
+.fold-a { font-size: 24rpx; color: #666; }
+.fold-b { border-top: 1rpx solid #f0f0f0; padding: 8rpx 24rpx 20rpx; }
+.grp { font-size: 24rpx; color: #999; margin: 18rpx 0 10rpx; }
+.orow { display: flex; align-items: center; justify-content: space-between; padding: 16rpx 0; border-bottom: 1rpx solid #f7f7f7; }
+.orow:last-child { border-bottom: 0; }
+.orow-l { flex: 1; padding-right: 16rpx; overflow: hidden; }
+.orow-t { font-size: 27rpx; margin-bottom: 6rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orow-r { display: flex; align-items: center; }
+.orow-r .btn { margin-left: 10rpx; }
+.bubble { min-width: 30rpx; height: 30rpx; line-height: 30rpx; text-align: center; background: #c0392b; color: #fff; border-radius: 16rpx; font-size: 20rpx; padding: 0 8rpx; margin-left: 10rpx; }
+.crow { display: flex; align-items: center; justify-content: space-between; }
+.tm { font-size: 22rpx; }

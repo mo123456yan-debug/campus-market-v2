@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}我的订单 · 校园集市{% endblock %}
+{% block content %}
+<div class="tabs">
+  <a class="{{ 'on' if role=='buy' }}" href="{{ url_for('my_orders', role='buy') }}">我买到的</a>
+  <a class="{{ 'on' if role=='sell' }}" href="{{ url_for('my_orders', role='sell') }}">我卖出的</a>
+</div>
+
+{% for o in rows %}
+<a class="row" href="{{ url_for('order_pay', oid=o['id']) }}">
+  <div class="r-main">
+    <div class="r-t">{{ o['title'] }}</div>
+    <div class="r-s">#{{ o['id'] }} · {{ o['qty'] }} 件 · {{ '买家' if role=='sell' else '卖家' }}：{{ o['other'] }}</div>
+    <div class="r-s">{{ o['created_at'][:16] }}</div>
+  </div>
+  <div style="text-align:right">
+    <div class="price" style="font-size:15px">¥{{ '%.2f'|format(o['amount']) }}</div>
+    <span class="tag {{ 'mint' if o['status']=='done' else ('warn' if o['status'] in ('unpaid','refunding') else 'pri') }}">
+      {{ {'unpaid':'待支付','paid':'托管中','shipped':'待交付','done':'已完成','closed':'已关闭','refunding':'退款中','refunded':'已退款'}[o['status']] }}
+    </span>
+  </div>
+</a>
+{% else %}
+<div class="empty"><div class="em">单</div>还没有订单</div>
+{% endfor %}
+{% endblock %}

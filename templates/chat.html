@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}{{ conv['title'] }} · 消息{% endblock %}
+{% block content %}
+<div class="nav" style="position:sticky;top:0">
+  <a class="lnk" href="{{ url_for('msg_list') }}">‹ 返回</a>
+  <b style="font-size:15px">{{ conv['title'] }}</b>
+  <span class="sp"></span>
+  <span class="muted">{{ {'notice':'公告','order':'交易通知','aftersale':'售后','deal':'交易会话','private':'私信'}.get(conv['kind'], '会话') }}</span>
+</div>
+
+<div class="chat">
+  {% if active %}
+  <div class="stickydeal">
+    {% if active['t'] == 'order' %}
+      {% set o = active['o'] %}
+      <div class="deal">
+        <div class="dt">当前订单 · {{ ORDER_ST.get(o['status'], o['status']) }}</div>
+        <div class="dm"><b>¥{{ '%.2f'|format(o['amount']) }}</b><span class="muted">{{ o['qty'] }} 件 · 单号 {{ o['id'] }}</span></div>
+        <div class="dbtns">
+          {% if active['is_buyer'] and o['status'] == 'unpaid' %}
+            <a class="btn sm" href="{{ url_for('order_pay', oid=o['id']) }}">去付款</a>
+          {% elif active['is_buyer'] and o['status'] in ('paid','shipped') %}
+            <form method="post" action="{{ url_for('order_action', oid=o['id'], action='confirm') }}"><button class="btn sm mint">确认履约完毕</button></form>
+          {% elif active['is_seller'] and o['status'] == 'paid' %}
+            <form method="post" action="{{ url_for('order_action', oid=o['id'], action='ship') }}"><button class="btn sm">我已交付</button></form>
+          {% endif %}
+          <a class="btn sm ghost" href="{{ url_for('order_pay', oid=o['id']) }}">订单详情</a>
+        </div>
+      </div>
+    {% else %}
+      {% set ho = active['ho'] %}
+      <div class="deal">
+        <div class="dt">当前求助单 · {{ HELP_ST.get(ho['status'], ho['status']) }}</div>
+        <div class="dm"><b>¥{{ '%.2f'|format(active['h']['reward']) if active['h'] else '0.00' }}</b>
+          <span class="muted">帮助者 {{ ho['helper_name'] }}</span></div>
+        <div class="dbtns">
+          {% if active['is_helper'] and ho['status'] == 'working' %}
+            <form method="post" action="{{ url_for('help_action', hid=ho['id'], action='submit') }}"><button class="btn sm">我已完成后提交</button></form>
+          {% elif active['is_owner'] and ho['status'] == 'submitted' %}
+            <form method="post" action="{{ url_for('help_action', hid=ho['id'], action='confirm') }}"><button class="btn sm mint">确认履约完毕</button></form>
+            <form method="post" action="{{ url_for('help_action', hid=ho['id'], action='dispute') }}"><button class="btn sm ghost">有异议</button></form>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% for m in msgs %}
+  {% if m['cv'] %}
+  <div class="dealwrap">
+    {% if m['cv']['t'] == 'order' %}
+      {% set o = m['cv']['o'] %}
+      <div class="deal">
+        <div class="dt">订单 {{ o['title']|excerpt(18) }}</div>
+        <div class="dm"><b>¥{{ '%.2f'|format(o['amount']) }}</b><span class="tag">{{ ORDER_ST.get(o['status'], o['status']) }}</span></div>
+        <div class="ds">{% if m['cv']['is_buyer'] %}卖家 {{ o['seller_name'] }}{% else %}买家 {{ o['buyer_name'] }}{% endif %} · {{ o['qty'] }} 件 · 单号 {{ o['id'] }}</div>
+        <div class="dbtns">
+          {% if m['cv']['is_buyer'] and o['status'] == 'unpaid' %}
+            <a class="btn sm" href="{{ url_for('order_pay', oid=o['id']) }}">去付款</a>
+          {% elif m['cv']['is_buyer'] and o['status'] in ('paid','shipped') %}
+            <form method="post" action="{{ url_for('order_action', oid=o['id'], action='confirm') }}"><button class="btn sm mint">确认履约完毕</button></form>
+          {% elif m['cv']['is_seller'] and o['status'] == 'paid' %}
+            <form method="post" action="{{ url_for('order_action', oid=o['id'], action='ship') }}"><button class="btn sm">我已交付</button></form>
+          {% endif %}
+          <a class="btn sm ghost" href="{{ url_for('order_pay', oid=o['id']) }}">订单详情</a>
+        </div>
+      </div>
+    {% elif m['cv']['t'] == 'help' %}
+      {% set ho = m['cv']['ho'] %}
+      <div class="deal">
+        <div class="dt">求助单 {{ ho['title']|excerpt(18) }}</div>
+        <div class="dm"><b>¥{{ '%.2f'|format(m['cv']['h']['reward']) if m['cv']['h'] else '0.00' }}</b><span class="tag mint">{{ HELP_ST.get(ho['status'], ho['status']) }}</span></div>
+        <div class="ds">帮助者 {{ ho['helper_name'] }} · 单号 {{ ho['id'] }}</div>
+        <div class="dbtns">
+          {% if m['cv']['is_helper'] and ho['status'] == 'working' %}
+            <form method="post" action="{{ url_for('help_action', hid=ho['id'], action='submit') }}"><button class="btn sm">我已完成后提交</button></form>
+          {% elif m['cv']['is_owner'] and ho['status'] == 'submitted' %}
+            <form method="post" action="{{ url_for('help_action', hid=ho['id'], action='confirm') }}"><button class="btn sm mint">确认履约完毕</button></form>
+            <form method="post" action="{{ url_for('help_action', hid=ho['id'], action='dispute') }}"><button class="btn sm ghost">有异议</button></form>
+          {% endif %}
+          <a class="btn sm ghost" href="{{ url_for('content_detail', cid=ho['content_id']) }}">查看详情</a>
+        </div>
+      </div>
+    {% elif m['cv']['t'] == 'offer' %}
+      {% set f = m['cv']['f'] %}
+      <div class="deal {{ 'dim' if f['status'] not in ('open',) }}">
+        <div class="dt">还价 {{ f['title']|excerpt(18) }}</div>
+        <div class="dm"><b>¥{{ '%.2f'|format(f['price']) }}</b>
+          <span class="tag {{ 'mint' if f['status'] == 'accepted' else '' }}">
+            {{ {'open':'等待回应','accepted':'已同意','rejected':'已拒绝','cancelled':'已撤回','superseded':'已作废','expired':'已过期'}.get(f['status'], f['status']) }}
+          </span>
+        </div>
+        <div class="ds">原价 ¥{{ '%.2f'|format(f['base_price']) }} · {{ f['from_name'] }} 提出</div>
+        <div class="dbtns">
+          {% if f['status'] == 'open' and m['cv']['is_to'] %}
+            <form method="post" action="{{ url_for('offer_accept', oid=f['id']) }}"><button class="btn sm mint">同意并成交</button></form>
+            <form method="post" action="{{ url_for('offer_reject', oid=f['id']) }}"><button class="btn sm ghost">不同意</button></form>
+          {% elif f['status'] == 'open' and m['cv']['is_from'] %}
+            <form method="post" action="{{ url_for('offer_cancel', oid=f['id']) }}"><button class="btn sm ghost">撤回还价</button></form>
+          {% elif f['status'] == 'rejected' and m['cv']['is_from'] %}
+            <a class="btn sm" href="{{ url_for('content_detail', cid=f['content_id']) }}">重新还价</a>
+          {% else %}
+            <a class="btn sm ghost" href="{{ url_for('content_detail', cid=f['content_id']) }}">查看</a>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+    <div class="dtext">{{ m['body'] }}</div>
+  </div>
+  {% else %}
+  <div class="bub {{ 'me' if m['sender_id'] == g.user['id'] }}">
+    {% if m['sender_id'] != g.user['id'] %}
+    <div class="who">{{ '平台' if m['sender_id'] == 0 else m['nickname'] }}</div>
+    {% endif %}
+    {{ m['body'] }}
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="empty"><div class="em">聊</div>还没有聊天记录</div>
+  {% endfor %}
+</div>
+
+{% if conv['kind'] in ('private','aftersale','deal') %}
+<form class="chatbar" method="post">
+  <input type="text" name="body" placeholder="输入消息…" maxlength="500" autofocus>
+  <button class="btn" type="submit">发送</button>
+</form>
+{% else %}
+<div class="chatbar" style="color:var(--ink3);font-size:13px;justify-content:center">该类通知不可回复</div>
+{% endif %}
+{% endblock %}

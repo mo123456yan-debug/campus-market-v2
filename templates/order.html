@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}订单 · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap">
+  <h1 class="h1">订单 #{{ o['id'] }}</h1>
+
+  <div class="card" style="padding:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <b style="font-size:15px">「{{ o['title'] }}」</b>
+      <span class="tag {{ 'mint' if o['status']=='done' else ('warn' if o['status'] in ('unpaid','refunding') else 'pri') }}">
+        {{ {'unpaid':'待支付','paid':'已付款·托管中','shipped':'待交付','done':'已完成','closed':'已关闭','refunding':'退款协商中','refunded':'已退款'}[o['status']] }}
+      </span>
+    </div>
+    <div class="hr"></div>
+    <div class="kv"><span>数量</span><span>{{ o['qty'] }}</span></div>
+    <div class="kv"><span>商品金额</span><span>¥{{ '%.2f'|format(o['amount']) }}</span></div>
+    <div class="kv"><span>平台服务费（{{ FEE_PCT }}%，向卖家收取）</span><span>¥{{ '%.2f'|format(o['fee']) }}</span></div>
+    <div class="kv"><span>卖家实收</span><span>¥{{ '%.2f'|format(o['amount'] - o['fee']) }}</span></div>
+    <div class="kv"><span>卖家</span><span>{{ o['seller_name'] }}</span></div>
+    <div class="kv"><span>下单时间</span><span>{{ o['created_at'][:16] }}</span></div>
+  </div>
+
+  {% if o['status'] == 'unpaid' %}
+    {% if o['buyer_id'] == g.user['id'] %}
+    <div class="card" style="padding:16px;margin-top:12px">
+      <b style="font-size:14.5px">选择支付方式</b>
+      <form method="post" style="margin-top:12px">
+        {% for ch in channels %}
+        <label class="check"><input type="radio" name="channel" value="{{ ch.key }}" {% if loop.first %}checked{% endif %}> {{ ch.label }}<span class="muted" style="font-size:12px;margin-left:6px">{{ ch.desc }}</span></label>
+        {% endfor %}
+        <label class="check"><input type="radio" name="channel" value="balance"> 余额支付<span class="muted" style="font-size:12px;margin-left:6px">余额 ¥{{ '%.2f'|format(w_balance|default(0)) }}</span></label>
+        <button class="btn block" type="submit">确认支付 ¥{{ '%.2f'|format(o['amount']) }}</button>
+        <p class="muted" style="margin:10px 0 0">付款后货款由平台托管，确认收货才结算给卖家。{% if not channels %}当前未配置任何支付通道，请联系管理员。{% endif %}</p>
+      </form>
+    </div>
+    {% else %}
+    <p class="muted" style="margin-top:12px">买家尚未付款</p>
+    {% endif %}
+
+  {% elif o['status'] in ('paid','shipped') %}
+    <div style="display:flex;gap:10px;margin-top:12px">
+      {% if o['seller_id'] == g.user['id'] and o['status'] == 'paid' %}
+      <form method="post" action="{{ url_for('order_action', oid=o['id'], action='ship') }}" style="flex:1">
+        <button class="btn block" type="submit">标记待交付</button>
+      </form>
+      {% endif %}
+      {% if o['buyer_id'] == g.user['id'] %}
+      <form method="post" action="{{ url_for('order_action', oid=o['id'], action='confirm') }}" style="flex:1">
+        <button class="btn block mint" type="submit">确认收货</button>
+      </form>
+      {% endif %}
+      <form method="post" action="{{ url_for('order_action', oid=o['id'], action='refund') }}" style="flex:1">
+        <button class="btn ghost block" type="submit">申请退款</button>
+      </form>
+    </div>
+
+  {% elif o['status'] == 'refunding' %}
+    <div class="card" style="padding:16px;margin-top:12px">
+      <b style="font-size:14.5px">退款协商中</b>
+      <p class="muted">货款继续冻结，卖家同意后原路退回买家余额。</p>
+      {% if o['seller_id'] == g.user['id'] %}
+      <form method="post" action="{{ url_for('order_action', oid=o['id'], action='agree_refund') }}">
+        <button class="btn block" type="submit">同意退款 ¥{{ '%.2f'|format(o['amount']) }}</button>
+      </form>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <a class="btn ghost block" href="{{ url_for('my_orders', role='buy') }}" style="margin-top:12px">查看我的订单</a>
+</div>
+{% endblock %}

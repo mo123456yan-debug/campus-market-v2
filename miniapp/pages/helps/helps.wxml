@@ -1,0 +1,22 @@
+<view class="wrap">
+  <view class="tabs">
+    <view class="tab {{tab=='mine'?'on':''}}" data-t="mine" bindtap="setTab">我发布的</view>
+    <view class="tab {{tab=='took'?'on':''}}" data-t="took" bindtap="setTab">我接的</view>
+  </view>
+
+  <block wx:if="{{tab=='mine'}}">
+    <view wx:for="{{mine}}" wx:key="id" class="card" data-id="{{item.id}}" bindtap="goContent">
+      <view class="row between"><text class="title">{{item.title}}</text><text class="tag">{{item.st}}</text></view>
+      <view class="row between mt"><text class="muted">名额 {{item.taken}}/{{item.quota}}</text><text class="price">悬赏 ¥{{item.reward}}</text></view>
+    </view>
+    <view wx:if="{{!mine.length}}" class="empty">还没发布求助</view>
+  </block>
+
+  <block wx:else>
+    <view wx:for="{{took}}" wx:key="id" class="card" data-id="{{item.cid}}" bindtap="goContent">
+      <view class="row between"><text class="title">{{item.title}}</text><text class="tag">{{item.st}}</text></view>
+      <view class="muted mt">报酬 ¥{{item.reward}}</view>
+    </view>
+    <view wx:if="{{!took.length}}" class="empty">还没接过求助</view>
+  </block>
+</view>

@@ -1,0 +1,19 @@
+<view class="wrap">
+  <view class="card">
+    <view class="label">申请接入</view>
+    <view class="muted">校园周边商家 / 社团服务可以申请出现在「第三方」页</view>
+    <view class="field"><text>名称</text><input data-f="name" value="{{name}}" bindinput="onF" placeholder="店名" /></view>
+    <view class="field"><text>分类</text><input data-f="subcat" value="{{subcat}}" bindinput="onF" placeholder="如 打印 / 餐饮" /></view>
+    <view class="field"><text>链接</text><input data-f="url" value="{{url}}" bindinput="onF" placeholder="https://" /></view>
+    <view class="field"><text>介绍</text><input data-f="intro" value="{{intro}}" bindinput="onF" placeholder="一句话" /></view>
+    <view class="btn mt" bindtap="submit">提交申请</view>
+  </view>
+
+  <view class="card" wx:if="{{items.length}}">
+    <view class="label">我的申请</view>
+    <view wx:for="{{items}}" wx:key="id" class="lrow">
+      <view><view>{{item.name}}</view><view class="muted">{{item.url}}</view></view>
+      <text class="tag">{{item.st}}</text>
+    </view>
+  </view>
+</view>

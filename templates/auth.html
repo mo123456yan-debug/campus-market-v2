@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ '登录' if mode=='login' else '注册' }} · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap">
+  <h1 class="h1" style="margin:18px 0 6px">{{ '欢迎回来' if mode=='login' else '加入校园集市' }}</h1>
+  <p class="muted" style="margin:0 0 16px">
+    {{ '登录后可以发布、购买与接单' if mode=='login' else '用校园身份注册，交易资金由平台托管' }}
+  </p>
+
+  <a class="btn block" href="{{ url_for('wechat_login', next=url_for('home')) }}"
+     style="background:#07c160;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700">
+    微信一键登录
+  </a>
+  <p class="muted" style="text-align:center;font-size:12px;margin:6px 0 12px">
+    首次登录自动用微信名建号，可在「我的 → 设置」里设置密码、改昵称
+  </p>
+
+  <div style="display:flex;align-items:center;gap:10px;margin:0 0 12px">
+    <div style="flex:1;height:1px;background:var(--line)"></div>
+    <span class="muted" style="font-size:12px">或用账号密码</span>
+    <div style="flex:1;height:1px;background:var(--line)"></div>
+  </div>
+
+  <form class="card" method="post" style="padding:16px">
+    {% if mode == 'login' %}
+      <label class="f"><span>账号</span><input type="text" name="username" required autofocus></label>
+      <label class="f"><span>密码</span><input type="password" name="password" required></label>
+      <button class="btn block" type="submit">登录</button>
+    {% else %}
+      <label class="f"><span>账号</span><input type="text" name="username" required minlength="3"></label>
+      <label class="f"><span>昵称</span><input type="text" name="nickname" required></label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label class="f"><span>密码</span><input type="password" name="password" required minlength="6"></label>
+        <label class="f"><span>确认密码</span><input type="password" name="password2" required minlength="6"></label>
+      </div>
+      <label class="f"><span>学校</span><input type="text" name="school" placeholder="甘肃中医药大学"></label>
+      <label class="f"><span>学院</span><input type="text" name="college" placeholder="公共卫生学院"></label>
+      <button class="btn block" type="submit">注册</button>
+    {% endif %}
+  </form>
+
+  <p style="text-align:center;font-size:13.5px;color:var(--ink2);margin-top:16px">
+    {% if mode=='login' %}
+      还没有账号？<a href="{{ url_for('register') }}" style="color:var(--pri);font-weight:600">立即注册</a>
+    {% else %}
+      已有账号？<a href="{{ url_for('login') }}" style="color:var(--pri);font-weight:600">去登录</a>
+    {% endif %}
+  </p>
+
+  {% if mode == 'login' %}
+  <div class="card" style="padding:12px 14px;margin-top:8px;font-size:12.5px;color:var(--ink2);line-height:2">
+    演示账号<br>
+    管理员 <b>admin / admin123</b><br>
+    学生 <b>lin / 123456</b>　合伙人 <b>hezuo / 123456</b>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

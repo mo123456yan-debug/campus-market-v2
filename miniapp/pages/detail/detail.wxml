@@ -1,0 +1,107 @@
+<view class="wrap" wx:if="{{d}}">
+  <view class="card">
+    <view class="row">
+      <text class="tag">{{formCn}}</text>
+      <text class="tag" wx:if="{{d.status!='open'}}">已结束</text>
+      <text class="tag money" wx:if="{{d.form=='help' && d.help.reward>0}}">悬赏 ¥{{d.help.reward}}</text>
+    </view>
+    <view class="body big">{{d.body}}</view>
+    <image wx:if="{{d.coverUrl}}" class="cover" src="{{d.coverUrl}}" mode="widthFix" bindtap="preview" />
+    <view class="divider"></view>
+    <view class="row between">
+      <text class="muted">{{d.nickname}}{{d.college? ' · '+d.college : ''}}</text>
+      <text class="muted">{{d.time}} · {{d.views}} 浏览</text>
+    </view>
+    <view class="muted" wx:if="{{d.contact}}">联系方式：{{d.contact}}</view>
+  </view>
+
+  <!-- 交易规格 -->
+  <view class="card" wx:if="{{d.form=='trade' && d.skus.length}}">
+    <view class="label">规格</view>
+    <picker range="{{d.skus}}" range-key="name" value="{{skuIndex}}" bindchange="pickSku">
+      <view class="picker">
+        <text>{{d.skus[skuIndex].name}} · ¥{{d.skus[skuIndex].price}} · 库存 {{d.skus[skuIndex].stock}}</text>
+        <text class="muted">切换</text>
+      </view>
+    </picker>
+    <view class="divider"></view>
+    <view class="row between">
+      <text class="label">数量</text>
+      <input class="qty" type="number" value="{{qty}}" bindinput="onQty" />
+    </view>
+  </view>
+
+  <!-- 求助信息 -->
+  <view class="card" wx:if="{{d.form=='help' && d.help}}">
+    <view class="row between"><text class="label">悬赏</text><text class="price">¥{{d.help.reward}}</text></view>
+    <view class="row between"><text class="label">名额</text><text class="muted">{{d.help.taken}} / {{d.help.quota}}</text></view>
+    <view class="row between" wx:if="{{d.help.deadline}}"><text class="label">截止</text><text class="muted">{{d.help.deadline}}</text></view>
+    <view class="muted" wx:if="{{d.help.reward>0 && !d.help.escrowed}}">报酬尚在托管中，暂不可接单</view>
+  </view>
+
+  <!-- 我的还价 -->
+  <view class="card" wx:if="{{d.my_offer}}">
+    <view class="row between">
+      <text class="label">我的还价</text>
+      <text class="price">¥{{d.my_offer.price}}</text>
+    </view>
+    <view class="muted">状态：{{d.my_offer.status=='open'?'等待对方回应':(d.my_offer.status=='accepted'?'已同意':(d.my_offer.status=='rejected'?'已拒绝':d.my_offer.status))}}</view>
+    <view class="btn plain small inline" wx:if="{{d.my_offer.status=='open'}}" bindtap="cancelOffer">撤回还价</view>
+  </view>
+
+  <!-- 发布者的待回应还价 -->
+  <view class="card" wx:if="{{d.open_offers && d.open_offers.length}}">
+    <view class="label">待回应的还价（{{d.open_offers.length}}）</view>
+    <view wx:for="{{d.open_offers}}" wx:key="id" class="offrow">
+      <view class="row between">
+        <text>{{item.nickname}}</text>
+        <text class="price">¥{{item.price}}<text class="muted"> / 原 ¥{{item.base}}</text></text>
+      </view>
+      <view class="muted" wx:if="{{item.note}}">备注：{{item.note}}</view>
+      <view class="row btns">
+        <view class="btn small" data-id="{{item.id}}" bindtap="acceptOffer">同意并按此价成单</view>
+        <view class="btn small gray" data-id="{{item.id}}" bindtap="rejectOffer">不同意</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 留言 -->
+  <view class="card">
+    <view class="label">留言 {{comments.length}}</view>
+    <view wx:for="{{comments}}" wx:key="id" class="cm">
+      <view class="row between"><text class="cm-n">{{item.nickname}}</text><text class="muted">{{item.time}}</text></view>
+      <view class="cm-b">{{item.body}}</view>
+    </view>
+    <view wx:if="{{!comments.length}}" class="muted">还没有人留言</view>
+    <view class="cm-input">
+      <input class="input flex" placeholder="问一句 / 说一句" value="{{commentText}}" bindinput="onComment" confirm-type="send" bindconfirm="sendComment" />
+      <view class="btn small" bindtap="sendComment">发送</view>
+    </view>
+  </view>
+
+  <!-- 底部操作 -->
+  <view class="bottom" wx:if="{{!d.is_owner && d.status=='open'}}">
+    <view class="btn plain small half" bindtap="chatSeller">私信</view>
+    <view class="btn plain small half" wx:if="{{d.form!='post' && d.can_offer}}" bindtap="openOffer">还价</view>
+    <view class="btn small half" wx:if="{{d.form=='trade'}}" bindtap="buy">立即购买</view>
+    <view class="btn small half" wx:if="{{d.form=='help' && !d.my_help}}" bindtap="take">接单</view>
+    <view class="btn small half gray" wx:if="{{d.form=='help' && d.my_help}}">履约中</view>
+  </view>
+  <view class="bottom" wx:if="{{d.is_owner}}">
+    <view class="muted">这是你发布的内容 · 待回应还价 {{d.open_offers.length || 0}} 条</view>
+  </view>
+</view>
+
+<!-- 还价弹窗 -->
+<view class="mask" wx:if="{{showOffer}}" bindtap="closeOffer"></view>
+<view class="sheet" wx:if="{{showOffer}}">
+  <view class="sheet-t">向发布者还价</view>
+  <view class="muted" wx:if="{{d.offer}}">{{d.offer.tip}}；可还价区间 ¥{{d.offer.min}} ~ ¥{{d.offer.max}}，24 小时内剩 {{d.quota}} 次</view>
+  <input class="input pricein" type="digit" placeholder="输入你的价格" value="{{offerPrice}}" bindinput="onOfferPrice" />
+  <input class="input" placeholder="说一句（选填）" value="{{offerNote}}" bindinput="onOfferNote" />
+  <view class="muted">对方同意后自动按此价成单，不同意会通知你重新还价。</view>
+  <view class="row btns">
+    <view class="btn small gray half" bindtap="closeOffer">取消</view>
+    <view class="btn small half" bindtap="submitOffer">发出还价</view>
+  </view>
+</view>

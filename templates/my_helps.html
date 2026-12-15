@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}求助与帮助 · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap" style="padding-bottom:4px"><h1 class="h1">我发出的求助</h1></div>
+{% for c in mine %}
+<a class="row" href="{{ url_for('content_detail', cid=c['id']) }}">
+  <div class="r-main">
+    <div class="r-t">{{ c['title'] }}</div>
+    <div class="r-s">{{ c['created_at'][:16] }} · 名额 {{ c['taken'] }}/{{ c['quota'] }}</div>
+  </div>
+  <div style="text-align:right">
+    {% if c['reward'] > 0 %}<div style="color:var(--mint);font-weight:800">¥{{ '%.2f'|format(c['reward']) }}</div>{% endif %}
+    <span class="tag {{ 'mint' if c['status']=='open' else '' }}">{{ '进行中' if c['status']=='open' else '已结束' }}</span>
+  </div>
+</a>
+{% else %}
+<div class="empty" style="padding:26px"><div class="em">助</div>还没有发过求助</div>
+{% endfor %}
+
+<div class="wrap" style="padding:14px 16px 4px"><h1 class="h1">我接的单</h1></div>
+{% for h in took %}
+<a class="row" href="{{ url_for('content_detail', cid=h['cid']) }}">
+  <div class="r-main">
+    <div class="r-t">{{ h['title'] }}</div>
+    <div class="r-s">{{ h['created_at'][:16] }}</div>
+  </div>
+  <div style="text-align:right">
+    {% if h['reward'] > 0 %}<div style="color:var(--mint);font-weight:800">¥{{ '%.2f'|format(h['reward']) }}</div>{% endif %}
+    <span class="tag {{ 'mint' if h['status']=='done' else ('warn' if h['status']=='submitted' else '') }}">
+      {{ {'working':'进行中','submitted':'待确认','done':'已结算','closed':'已关闭'}[h['status']] }}</span>
+  </div>
+</a>
+{% else %}
+<div class="empty" style="padding:26px"><div class="em">帮</div>还没有接过单</div>
+{% endfor %}
+{% endblock %}

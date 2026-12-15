@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}第三方接入 · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap">
+  <h1 class="h1">第三方接入</h1>
+  <p class="muted" style="margin:0 0 14px">
+    合伙人可提交校内服务入口（打印店、洗衣、跑腿等），审核通过后展示在首页「第三方服务」中。
+  </p>
+
+  <form class="card" method="post" style="padding:16px">
+    <b style="font-size:14.5px">提交一个服务入口</b>
+    <label class="f" style="margin-top:12px"><span>展示名称</span>
+      <input type="text" name="name" required placeholder="如：三教自助打印">
+    </label>
+    <label class="f"><span>地址（必须 https）</span>
+      <input type="text" name="url" required placeholder="https://…">
+    </label>
+    <label class="f"><span>子分类</span>
+      <input type="text" name="subcat" placeholder="如：打印 / 洗衣 / 跑腿">
+    </label>
+    <label class="f"><span>一句话介绍</span>
+      <input type="text" name="intro" placeholder="A4 黑白 0.1 元/页，扫码即取">
+    </label>
+    <button class="btn block" type="submit">提交审核</button>
+  </form>
+
+  <div class="wrap" style="padding:16px 0 4px"><b style="font-size:14px">我的条目</b></div>
+  {% for p in mine %}
+  <div class="row">
+    <div class="r-main">
+      <div class="r-t">{{ p['name'] }}</div>
+      <div class="r-s">{{ p['url'] }}</div>
+    </div>
+    <span class="tag {{ 'mint' if p['status']=='online' else ('red' if p['status']=='rejected' else 'warn') }}">
+      {{ {'pending':'待审核','online':'已上线','off':'已下线','rejected':'已驳回'}[p['status']] }}</span>
+  </div>
+  {% else %}
+  <div class="empty" style="padding:26px"><div class="em">接</div>还没有提交过条目</div>
+  {% endfor %}
+
+  {% if not is_partner %}
+  <p class="muted" style="margin:16px 0 0;line-height:1.8">
+    提交后由管理员审核，通过即自动获得合伙人身份。合伙人身份在「我的」页可见。
+  </p>
+  {% endif %}
+</div>
+{% endblock %}

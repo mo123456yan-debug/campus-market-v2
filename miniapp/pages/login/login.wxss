@@ -1,0 +1,7 @@
+.brand { text-align: center; padding: 80rpx 0 40rpx; }
+.logo { font-size: 52rpx; font-weight: 700; letter-spacing: 4rpx; }
+.mt { margin-top: 20rpx; }
+.mt2 { margin-top: 26rpx; }
+.center { text-align: center; }
+.tip { text-align: center; margin-top: 20rpx; }
+.wx { background: #07c160; }

@@ -1,0 +1,6 @@
+.label { font-size: 26rpx; font-weight: 600; margin-bottom: 12rpx; }
+.field { display: flex; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid #f5f5f5; font-size: 27rpx; }
+.field text { width: 140rpx; color: #666; }
+.field input { flex: 1; text-align: right; }
+.mt { margin-top: 22rpx; }
+.lrow { display: flex; justify-content: space-between; align-items: center; padding: 16rpx 0; border-bottom: 1rpx solid #f5f5f5; font-size: 26rpx; }

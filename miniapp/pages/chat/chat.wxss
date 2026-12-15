@@ -1,0 +1,18 @@
+.page { display: flex; flex-direction: column; height: 100vh; background: #f5f5f5; }
+.flow { flex: 1; padding: 20rpx 24rpx; box-sizing: border-box; }
+.mline { margin-bottom: 26rpx; display: flex; flex-direction: column; align-items: flex-start; }
+.mline.right { align-items: flex-end; }
+.bubble-msg { background: #fff; border-radius: 14rpx; padding: 18rpx 22rpx; max-width: 78%; font-size: 27rpx; line-height: 1.5; word-break: break-all; }
+.bubble-msg.sys { background: #f0f0f0; color: #666; font-size: 24rpx; }
+.bubble-msg.me { background: #1a1a1a; color: #fff; }
+.time { font-size: 20rpx; color: #bbb; margin-top: 8rpx; }
+.dealcard { background: #fff; border: 1rpx solid #eee; border-radius: 14rpx; padding: 20rpx; width: 78%; margin-top: 12rpx; }
+.dc-t { font-weight: 600; font-size: 26rpx; }
+.dc-b { font-size: 25rpx; color: #444; margin: 10rpx 0; }
+.btns { margin-top: 12rpx; }
+.btns .btn { margin-right: 14rpx; }
+.pad { height: 30rpx; }
+.inputbar { display: flex; align-items: center; padding: 14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom)); background: #fff; border-top: 1rpx solid #eee; }
+.msginput { flex: 1; background: #f5f5f5; border-radius: 30rpx; padding: 16rpx 24rpx; font-size: 27rpx; }
+.sendbtn { margin-left: 16rpx; background: #1a1a1a; color: #fff; border-radius: 30rpx; padding: 14rpx 30rpx; font-size: 26rpx; }
+.inputbar.disabled { justify-content: center; color: #999; font-size: 24rpx; }

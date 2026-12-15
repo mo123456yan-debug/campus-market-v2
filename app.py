@@ -1,0 +1,2085 @@
+"""校园集市 V2 · 四 Tab 校园平台
+
+首页 / 发布 / 消息 / 我的
+内容形态：交易（单件 + 多规格）、求助（悬赏托管）、帖子
+资金：可用 / 冻结 / 待结算，平台代收账户（user_id=0）
+支付：沙箱收银台（真实收款需替换 pay_gateway 中的下单与回调）
+
+运行：python seed.py && python app.py
+"""
+import json
+import os
+import sqlite3
+import uuid
+from datetime import datetime, timedelta
+from urllib.parse import quote
+
+import requests
+
+from flask import (Flask, abort, flash, g, redirect, render_template, request,
+                   session, url_for)
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import payments as pays
+
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+DATA_DIR = os.environ.get("CAMPUS_DATA_DIR", BASE_DIR)
+os.makedirs(DATA_DIR, exist_ok=True)
+DB_PATH = os.path.join(DATA_DIR, "campus.db")
+UPLOAD_DIR = os.path.join(BASE_DIR, "static", "uploads")
+ALLOWED_EXT = {"png", "jpg", "jpeg", "gif", "webp"}
+
+FEE_RATE = 0.05              # 平台抽成 5%
+ORDER_EXPIRE_MIN = 15        # 未支付订单自动关闭
+AUTO_CONFIRM_HOURS = 72      # 求助待确认自动结算
+AUTO_RECEIVE_DAYS = 7        # 交易待收货自动确认
+PLATFORM = 0                 # 平台代收账户 id
+BUMP_COOLDOWN_MIN = 30       # 同一内容刷新间隔（分钟）
+
+app = Flask(__name__)
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "campus-v2-demo")
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+
+CONDITIONS = ["全新", "几乎全新", "九成新", "八成新", "有使用痕迹"]
+FORMS = {"trade": "交易", "help": "求助", "post": "帖子"}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    nickname TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    school TEXT DEFAULT '', college TEXT DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'student',     -- student / partner / admin
+    status TEXT NOT NULL DEFAULT 'active',    -- active / banned
+    realname TEXT DEFAULT '', phone TEXT DEFAULT '',
+    wx_openid TEXT DEFAULT '', wx_unionid TEXT DEFAULT '', pwd_set INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS api_tokens (
+    token TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    ctype TEXT NOT NULL DEFAULT 'ops',        -- fixed / ops
+    form TEXT NOT NULL,                       -- trade / help / post / link
+    weight INTEGER NOT NULL DEFAULT 100,
+    visible INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'on',        -- on / archived
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS contents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    cat_id INTEGER NOT NULL,
+    form TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT DEFAULT '',
+    cover TEXT DEFAULT '',
+    contact TEXT DEFAULT '',
+    audit TEXT NOT NULL DEFAULT 'pending',    -- pending / online / rejected
+    status TEXT NOT NULL DEFAULT 'open',      -- open / closed / archived
+    views INTEGER NOT NULL DEFAULT 0,
+    bumped_at TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS trade_items (
+    content_id INTEGER PRIMARY KEY,
+    multi INTEGER NOT NULL DEFAULT 0,
+    cond TEXT DEFAULT '九成新',
+    place TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS skus (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    content_id INTEGER NOT NULL,
+    name TEXT DEFAULT '',
+    price REAL NOT NULL,
+    stock INTEGER NOT NULL,
+    sold INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    content_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS help_req (
+    content_id INTEGER PRIMARY KEY,
+    reward REAL NOT NULL DEFAULT 0,
+    quota INTEGER NOT NULL DEFAULT 1,
+    taken INTEGER NOT NULL DEFAULT 0,
+    deadline TEXT DEFAULT '',
+    escrowed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    content_id INTEGER NOT NULL,
+    sku_id INTEGER NOT NULL,
+    buyer_id INTEGER NOT NULL,
+    seller_id INTEGER NOT NULL,
+    qty INTEGER NOT NULL,
+    amount REAL NOT NULL,
+    fee REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'unpaid',    -- unpaid/paid/shipped/done/closed/refunding/refunded
+    created_at TEXT NOT NULL,
+    paid_at TEXT DEFAULT '',
+    done_at TEXT DEFAULT '',
+    expire_at TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS help_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    content_id INTEGER NOT NULL,
+    helper_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'working',   -- working/submitted/done/closed
+    created_at TEXT NOT NULL,
+    submitted_at TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS wallets (
+    user_id INTEGER PRIMARY KEY,
+    available REAL NOT NULL DEFAULT 0,
+    frozen REAL NOT NULL DEFAULT 0,
+    pending REAL NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS wallet_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    direction TEXT NOT NULL,
+    amount REAL NOT NULL,
+    kind TEXT NOT NULL,
+    ref TEXT DEFAULT '',
+    balance_after REAL NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS withdrawals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    amount REAL NOT NULL,
+    channel TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending/paid/rejected
+    created_at TEXT NOT NULL,
+    handled_at TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS conversations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,                       -- private / order / aftersale / notice
+    user_a INTEGER NOT NULL,
+    user_b INTEGER NOT NULL,
+    title TEXT DEFAULT '',
+    ref TEXT DEFAULT '',
+    last_msg TEXT DEFAULT '',
+    last_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conv_id INTEGER NOT NULL,
+    sender_id INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    card TEXT DEFAULT '',                     -- 订单/还价卡片 JSON：{"t":"order|help|offer","id":1}
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS offers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    content_id INTEGER NOT NULL,
+    sku_id INTEGER NOT NULL DEFAULT 0,
+    from_id INTEGER NOT NULL,
+    to_id INTEGER NOT NULL,
+    form TEXT NOT NULL,                       -- trade / help
+    price REAL NOT NULL,                      -- 还价金额
+    base_price REAL NOT NULL DEFAULT 0,       -- 还价时的标价/悬赏
+    status TEXT NOT NULL DEFAULT 'open',      -- open/accepted/rejected/cancelled/superseded/expired
+    note TEXT DEFAULT '',
+    order_id INTEGER NOT NULL DEFAULT 0,
+    help_id INTEGER NOT NULL DEFAULT 0,
+    conv_id INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    responded_at TEXT DEFAULT '',
+    expire_at TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS announcements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    body TEXT DEFAULT '',
+    push INTEGER NOT NULL DEFAULT 1,
+    author_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS partners (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    subcat TEXT DEFAULT '',
+    intro TEXT DEFAULT '',
+    url TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending/online/off/rejected
+    clicks INTEGER NOT NULL DEFAULT 0,
+    weight INTEGER NOT NULL DEFAULT 100,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (
+    k TEXT PRIMARY KEY,
+    v TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS payments (
+    out_trade_no TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,                       -- order / recharge
+    ref_id INTEGER NOT NULL,
+    amount REAL NOT NULL,
+    channel TEXT NOT NULL,                    -- sandbox / epay_alipay / epay_wxpay / wechat
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending / paid / failed / closed
+    trade_no TEXT DEFAULT '',
+    raw TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    paid_at TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    target_id INTEGER NOT NULL,
+    result TEXT NOT NULL,
+    reason TEXT DEFAULT '',
+    admin_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+
+# ============ 基础 ============
+def get_db():
+    if "db" not in g:
+        g.db = sqlite3.connect(DB_PATH)
+        g.db.row_factory = sqlite3.Row
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(exc):
+    db = g.pop("db", None)
+    if db is not None:
+        db.close()
+
+
+def now():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def migrate(conn):
+    """老库补列，重复执行安全"""
+    def cols(table):
+        return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+    add = {
+        "users": [("wx_openid", "TEXT DEFAULT ''"), ("wx_unionid", "TEXT DEFAULT ''"),
+                  ("pwd_set", "INTEGER NOT NULL DEFAULT 1")],
+        "contents": [("bumped_at", "TEXT DEFAULT ''")],
+        "messages": [("card", "TEXT DEFAULT ''")],
+    }
+    for table, items in add.items():
+        have = cols(table)
+        for name, ddl in items:
+            if name not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+    conn.commit()
+
+
+def init_db():
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.executescript(SCHEMA)
+        migrate(conn)
+
+
+def login_required(view):
+    from functools import wraps
+    @wraps(view)
+    def wrapped(*a, **k):
+        if g.user is None:
+            flash("请先登录", "warn")
+            return redirect(url_for("login", next=request.path))
+        return view(*a, **k)
+    return wrapped
+
+
+def admin_required(view):
+    from functools import wraps
+    @wraps(view)
+    def wrapped(*a, **k):
+        if g.user is None or g.user["role"] != "admin":
+            abort(403)
+        return view(*a, **k)
+    return wrapped
+
+
+@app.before_request
+def load_user():
+    uid = session.get("uid")
+    g.user = get_db().execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone() if uid else None
+    if g.user and g.user["status"] == "banned":
+        session.clear()
+        g.user = None
+    if request.endpoint not in (None, "static"):
+        sweep()
+
+
+@app.template_filter("excerpt")
+def excerpt(text, limit=60):
+    """列表页摘要：超出字数用省略号截断"""
+    text = (text or "").replace("\n", " ").strip()
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+@app.template_filter("line")
+def to_line(text):
+    return (text or "").replace("\n", " ").strip()
+
+
+WX_LOGIN_DEFAULTS = {
+    "wx_login_on": "0",
+    "wx_login_appid": "",
+    "wx_login_secret": "",
+    "wx_login_redirect": "",   # 授权回调地址，如 https://域名/auth/wechat/callback
+}
+
+
+def wx_login_conf():
+    c = dict(WX_LOGIN_DEFAULTS)
+    try:
+        c.update({r["k"]: r["v"] for r in get_db().execute(
+            "SELECT k,v FROM settings WHERE k LIKE 'wx_login%'").fetchall()})
+    except Exception:
+        pass
+    return c
+
+
+@app.context_processor
+def inject():
+    unread = 0
+    if g.get("user"):
+        unread = get_db().execute(
+            "SELECT COUNT(*) c FROM messages m JOIN conversations c ON c.id=m.conv_id "
+            "WHERE m.is_read=0 AND m.sender_id<>? AND (c.user_a=? OR c.user_b=?)",
+            (g.user["id"], g.user["id"], g.user["id"])).fetchone()["c"]
+    return {"FORMS": FORMS, "CONDITIONS": CONDITIONS, "FEE_PCT": int(FEE_RATE * 100),
+            "unread_total": unread, "now_str": now()}
+
+
+# ============ 资金 ============
+def ensure_wallet(uid):
+    db = get_db()
+    row = db.execute("SELECT * FROM wallets WHERE user_id=?", (uid,)).fetchone()
+    if row is None:
+        db.execute("INSERT INTO wallets (user_id,available,frozen,pending) VALUES (?,0,0,0)", (uid,))
+        db.commit()
+        row = db.execute("SELECT * FROM wallets WHERE user_id=?", (uid,)).fetchone()
+    return row
+
+
+def wlog(uid, direction, amount, kind, ref=""):
+    db = get_db()
+    w = ensure_wallet(uid)
+    db.execute("INSERT INTO wallet_logs (user_id,direction,amount,kind,ref,balance_after,created_at)"
+               " VALUES (?,?,?,?,?,?,?)",
+               (uid, direction, round(amount, 2), kind, ref, round(w["available"], 2), now()))
+
+
+def credit(uid, amount, kind, ref=""):
+    db = get_db()
+    ensure_wallet(uid)
+    db.execute("UPDATE wallets SET available = available + ? WHERE user_id=?", (round(amount, 2), uid))
+    db.commit()
+    wlog(uid, "in", amount, kind, ref)
+
+
+def debit(uid, amount, kind, ref=""):
+    """可用余额扣款，余额不足返回 False"""
+    db = get_db()
+    w = ensure_wallet(uid)
+    if w["available"] + 1e-9 < amount:
+        return False
+    db.execute("UPDATE wallets SET available = available - ? WHERE user_id=?", (round(amount, 2), uid))
+    db.commit()
+    wlog(uid, "out", amount, kind, ref)
+    return True
+
+
+def to_frozen(uid, amount, kind, ref=""):
+    db = get_db()
+    ensure_wallet(uid)
+    db.execute("UPDATE wallets SET available = available - ?, frozen = frozen + ? WHERE user_id=?",
+               (round(amount, 2), round(amount, 2), uid))
+    db.commit()
+    wlog(uid, "freeze", amount, kind, ref)
+
+
+def from_frozen(uid, amount, kind, ref=""):
+    db = get_db()
+    db.execute("UPDATE wallets SET frozen = frozen - ?, available = available + ? WHERE user_id=?",
+               (round(amount, 2), round(amount, 2), uid))
+    db.commit()
+    wlog(uid, "unfreeze", amount, kind, ref)
+
+
+def settle_from_frozen(uid_from, uid_to, amount, kind, ref=""):
+    db = get_db()
+    db.execute("UPDATE wallets SET frozen = frozen - ? WHERE user_id=?", (round(amount, 2), uid_from))
+    ensure_wallet(uid_to)
+    db.execute("UPDATE wallets SET available = available + ? WHERE user_id=?", (round(amount, 2), uid_to))
+    db.commit()
+    wlog(uid_from, "settle", amount, kind, ref)
+    wlog(uid_to, "in", amount, kind, ref)
+
+
+def platform_in(amount, kind, ref=""):
+    credit(PLATFORM, amount, kind, ref)
+
+
+def platform_out(amount, kind, ref=""):
+    db = get_db()
+    db.execute("UPDATE wallets SET available = available - ? WHERE user_id=?", (round(amount, 2), PLATFORM))
+    db.commit()
+    wlog(PLATFORM, "out", amount, kind, ref)
+
+
+# ============ 支付 ============
+PAY_DEFAULTS = {
+    "pay_sandbox_on": "1",
+    "pay_epay_on": "0",
+    "pay_epay_gateway": "https://api.example-pay.com/",
+    "pay_epay_pid": "",
+    "pay_epay_key": "",
+    "pay_epay_type": "alipay",
+    "pay_wx_on": "0",
+    "pay_wx_appid": "",
+    "pay_wx_mchid": "",
+    "pay_wx_serial": "",
+    "pay_wx_keypath": "",
+    "pay_wx_pubkeypath": "",
+    "pay_wx_apiv3": "",
+    "pay_wx_notify": "",
+    "pay_base_url": "",
+}
+
+
+def pay_conf():
+    rows = get_db().execute("SELECT k,v FROM settings").fetchall()
+    c = dict(PAY_DEFAULTS)
+    c.update({r["k"]: r["v"] for r in rows})
+    return c
+
+
+def base_url():
+    c = pay_conf()
+    if c.get("pay_base_url"):
+        return c["pay_base_url"].rstrip("/")
+    return request.url_root.rstrip("/")
+
+
+def new_trade_no(kind, ref_id):
+    return f"{kind[0].upper()}{ref_id}{datetime.now().strftime('%m%d%H%M%S')}{uuid.uuid4().hex[:4]}"
+
+
+def create_payment(kind, ref_id, amount, channel):
+    db = get_db()
+    no = new_trade_no(kind, ref_id)
+    db.execute("INSERT INTO payments (out_trade_no,user_id,kind,ref_id,amount,channel,status,created_at)"
+               " VALUES (?,?,?,?,?,?,'pending',?)",
+               (no, g.user["id"], kind, ref_id, round(amount, 2), channel, now()))
+    db.commit()
+    return no
+
+
+def mark_order_paid(oid, channel_label, trade_no=""):
+    """幂等：订单置为已付款并进入平台托管"""
+    db = get_db()
+    o = db.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
+    if not o or o["status"] != "unpaid":
+        return False
+    db.execute("UPDATE orders SET status='paid', paid_at=? WHERE id=?", (now(), oid))
+    db.execute("UPDATE skus SET sold = sold + ? WHERE id=?", (o["qty"], o["sku_id"]))
+    db.commit()
+    platform_in(o["amount"], f"货款入账({channel_label})", f"order:{oid}")
+    order_say(o, f"买家已付款 ¥{o['amount']:.2f}，货款由平台托管。请卖家尽快交付，买家收到后点「确认履约完毕」")
+    return True
+
+
+def complete_payment(out_trade_no, trade_no, raw=""):
+    """回调/查单最终落账，重复回调直接返回 True"""
+    db = get_db()
+    p = db.execute("SELECT * FROM payments WHERE out_trade_no=?", (out_trade_no,)).fetchone()
+    if not p:
+        return False
+    if p["status"] == "paid":
+        return True
+    db.execute("UPDATE payments SET status='paid', trade_no=?, raw=?, paid_at=? WHERE out_trade_no=?",
+               (trade_no, raw[:2000], now(), out_trade_no))
+    db.commit()
+    if p["kind"] == "order":
+        mark_order_paid(p["ref_id"], p["channel"])
+    elif p["kind"] == "recharge":
+        platform_in(p["amount"], "充值入账(渠道)", out_trade_no)
+        credit(p["user_id"], p["amount"], "余额充值", out_trade_no)
+    return True
+
+
+# ============ 惰性清扫：超时、自动确认 ============
+def sweep():
+    db = get_db()
+    t = datetime.now()
+    # 未支付订单超时
+    rows = db.execute("SELECT * FROM orders WHERE status='unpaid'").fetchall()
+    for o in rows:
+        if o["expire_at"] and o["expire_at"] < t.strftime("%Y-%m-%d %H:%M:%S"):
+            db.execute("UPDATE orders SET status='closed' WHERE id=?", (o["id"],))
+            db.execute("UPDATE skus SET stock = stock + ? WHERE id=?", (o["qty"], o["sku_id"]))
+    # 待收货自动确认（7 天）
+    for o in db.execute("SELECT * FROM orders WHERE status='shipped'").fetchall():
+        if o["paid_at"] and o["paid_at"] < (t - timedelta(days=AUTO_RECEIVE_DAYS)).strftime("%Y-%m-%d %H:%M:%S"):
+            finish_order(o["id"])
+    # 求助待确认 72h 自动结算
+    for h in db.execute("SELECT * FROM help_orders WHERE status='submitted'").fetchall():
+        if h["submitted_at"] and h["submitted_at"] < (t - timedelta(hours=AUTO_CONFIRM_HOURS)).strftime("%Y-%m-%d %H:%M:%S"):
+            finish_help(h["id"], auto=True)
+    # 还价 24h 过期
+    for f in db.execute("SELECT * FROM offers WHERE status='open'").fetchall():
+        if f["expire_at"] and f["expire_at"] < t.strftime("%Y-%m-%d %H:%M:%S"):
+            db.execute("UPDATE offers SET status='expired', responded_at=? WHERE id=?", (now(), f["id"]))
+            db.commit()
+            if f["conv_id"]:
+                post_msg(f["conv_id"], 0, f"还价 ¥{f['price']:.2f} 已超过 24 小时无人回应，自动关闭",
+                         {"t": "offer", "id": f["id"]})
+    db.commit()
+
+
+# ============ 首页 ============
+@app.route("/")
+def home():
+    db = get_db()
+    cat = request.args.get("cat", "")
+    q = request.args.get("q", "").strip()
+
+    cats = db.execute("SELECT * FROM categories WHERE status='on' AND form<>'link' "
+                      "ORDER BY (ctype='fixed') DESC, weight ASC, id ASC").fetchall()
+    cur = None
+    sql = ("SELECT c.*, u.nickname, u.college, cat.name AS cat_name "
+           "FROM contents c JOIN users u ON u.id=c.user_id "
+           "JOIN categories cat ON cat.id=c.cat_id "
+           "WHERE c.audit='online' AND c.status='open'")
+    params = []
+    if cat:
+        cur = db.execute("SELECT * FROM categories WHERE id=?", (cat,)).fetchone()
+        if cur:
+            sql += " AND c.cat_id=?"
+            params.append(int(cat))
+    if q:
+        sql += " AND (c.title LIKE ? OR c.body LIKE ?)"
+        params += [f"%{q}%", f"%{q}%"]
+    sql += " ORDER BY COALESCE(NULLIF(c.bumped_at,''), c.created_at) DESC, c.id DESC LIMIT 60"
+    items = db.execute(sql, params).fetchall()
+
+    data = []
+    for it in items:
+        d = dict(it)
+        if it["form"] == "trade":
+            sk = db.execute("SELECT MIN(price) p FROM skus WHERE content_id=?", (it["id"],)).fetchone()
+            d["price"] = sk["p"] or 0
+        elif it["form"] == "help":
+            h = db.execute("SELECT reward, quota, taken FROM help_req WHERE content_id=?", (it["id"],)).fetchone()
+            d["reward"] = h["reward"] if h else 0
+            d["quota"] = h["quota"] if h else 1
+            d["taken"] = h["taken"] if h else 0
+        data.append(d)
+
+    notice = db.execute("SELECT * FROM announcements ORDER BY id DESC LIMIT 3").fetchall()
+    return render_template("home.html", items=data, cats=cats, cur=cur, q=q, notices=notice)
+
+
+@app.route("/third")
+def third():
+    db = get_db()
+    rows = db.execute("SELECT * FROM partners WHERE status='online' ORDER BY weight ASC, id DESC").fetchall()
+    groups = {}
+    for r in rows:
+        groups.setdefault(r["subcat"] or "其他服务", []).append(r)
+    return render_template("third.html", groups=groups)
+
+
+@app.route("/third/<int:pid>/go")
+def third_go(pid):
+    db = get_db()
+    p = db.execute("SELECT * FROM partners WHERE id=? AND status='online'", (pid,)).fetchone()
+    if not p:
+        abort(404)
+    db.execute("UPDATE partners SET clicks=clicks+1 WHERE id=?", (pid,))
+    db.commit()
+    return redirect(p["url"])
+
+
+# ============ 认证 ============
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if request.method == "POST":
+        u = request.form.get("username", "").strip()
+        n = request.form.get("nickname", "").strip()
+        p1, p2 = request.form.get("password", ""), request.form.get("password2", "")
+        err = None
+        if len(u) < 3:
+            err = "账号至少 3 位"
+        elif len(p1) < 6:
+            err = "密码至少 6 位"
+        elif p1 != p2:
+            err = "两次密码不一致"
+        db = get_db()
+        if not err and db.execute("SELECT 1 FROM users WHERE username=?", (u,)).fetchone():
+            err = "账号已存在"
+        if err:
+            flash(err, "error")
+        else:
+            db.execute("INSERT INTO users (username,nickname,password_hash,school,college,role,status,created_at)"
+                       " VALUES (?,?,?,?,?,'student','active',?)",
+                       (u, n, generate_password_hash(p1), request.form.get("school", "").strip(),
+                        request.form.get("college", "").strip(), now()))
+            db.commit()
+            flash("注册成功，请登录", "ok")
+            return redirect(url_for("login"))
+    return render_template("auth.html", mode="register")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        u = request.form.get("username", "").strip()
+        p = request.form.get("password", "")
+        row = get_db().execute("SELECT * FROM users WHERE username=?", (u,)).fetchone()
+        if not row or not check_password_hash(row["password_hash"], p):
+            flash("账号或密码错误", "error")
+        elif row["status"] == "banned":
+            flash("账号已被封禁", "error")
+        else:
+            session.clear()
+            session["uid"] = row["id"]
+            return redirect(request.args.get("next") or url_for("home"))
+    return render_template("auth.html", mode="login")
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("home"))
+
+
+# ============ 发布 ============
+# ============ 微信一键登录（开放平台扫码 / 公众号网页授权） ============
+def _uniq_username(db, base):
+    base = (base or "微信用户").strip()[:20] or "微信用户"
+    if not db.execute("SELECT 1 FROM users WHERE username=?", (base,)).fetchone():
+        return base
+    for i in range(2, 999):
+        cand = f"{base}{i}"
+        if not db.execute("SELECT 1 FROM users WHERE username=?", (cand,)).fetchone():
+            return cand
+    return base + uuid.uuid4().hex[:4]
+
+
+def wx_login_user(openid, unionid, nickname):
+    """openid 已存在则直接登录，否则用微信名建号（无密码，可稍后设置）"""
+    db = get_db()
+    u = db.execute("SELECT * FROM users WHERE wx_openid=?", (openid,)).fetchone()
+    if not u:
+        nick = (nickname or "微信用户").strip()[:20] or "微信用户"
+        cur = db.execute(
+            "INSERT INTO users (username,nickname,password_hash,school,college,role,status,"
+            "realname,phone,wx_openid,wx_unionid,pwd_set,created_at)"
+            " VALUES (?,?,?,?,?,'student','active','','',?,?,0,?)",
+            (_uniq_username(db, nick), nick, generate_password_hash(uuid.uuid4().hex),
+             "甘肃中医药大学", "", openid, unionid or "", now()))
+        db.commit()
+        ensure_wallet(cur.lastrowid)
+        u = db.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
+    elif unionid and not u["wx_unionid"]:
+        db.execute("UPDATE users SET wx_unionid=? WHERE id=?", (unionid, u["id"]))
+        db.commit()
+    session.clear()
+    session["uid"] = u["id"]
+    return u
+
+
+@app.route("/auth/wechat")
+def wechat_login():
+    c = wx_login_conf()
+    nxt = request.args.get("next") or url_for("home")
+    if c["wx_login_on"] != "1" or not c["wx_login_appid"] or not c["wx_login_secret"]:
+        return redirect(url_for("wechat_demo", next=nxt))
+    redirect_uri = c["wx_login_redirect"] or (base_url() + "/auth/wechat/callback")
+    state = uuid.uuid4().hex
+    session["wx_state"] = state
+    session["wx_next"] = nxt
+    url = ("https://open.weixin.qq.com/connect/qrconnect?appid=" + c["wx_login_appid"].strip()
+           + "&redirect_uri=" + quote(redirect_uri, safe="")
+           + "&response_type=code&scope=snsapi_login&state=" + state + "#wechat_redirect")
+    return redirect(url)
+
+
+@app.route("/auth/wechat/callback")
+def wechat_callback():
+    code = request.args.get("code", "")
+    state = request.args.get("state", "")
+    if not code:
+        flash("微信授权已取消", "warn")
+        return redirect(url_for("login"))
+    if session.get("wx_state") and state and state != session.get("wx_state"):
+        flash("授权校验失败，请重试", "error")
+        return redirect(url_for("login"))
+    c = wx_login_conf()
+    try:
+        tok = requests.get("https://api.weixin.qq.com/sns/oauth2/access_token", timeout=8, params={
+            "appid": c["wx_login_appid"], "secret": c["wx_login_secret"],
+            "code": code, "grant_type": "authorization_code"}).json()
+        if "access_token" not in tok:
+            flash("微信登录失败：" + str(tok.get("errmsg", "未知错误")), "error")
+            return redirect(url_for("login"))
+        info = requests.get("https://api.weixin.qq.com/sns/userinfo", timeout=8, params={
+            "access_token": tok["access_token"], "openid": tok["openid"], "lang": "zh_CN"}).json()
+    except Exception as e:
+        flash(f"微信接口异常：{e}", "error")
+        return redirect(url_for("login"))
+    u = wx_login_user(tok["openid"], info.get("unionid") or tok.get("unionid", ""),
+                      info.get("nickname") or "")
+    flash(f"微信登录成功，欢迎 {u['nickname']}", "ok")
+    return redirect(session.pop("wx_next", url_for("home")))
+
+
+@app.route("/auth/wechat/demo")
+def wechat_demo():
+    """未配置 AppID 时的演示身份，反复点击登录同一个号"""
+    wx_login_user("demo_openid_1001", "", "微信用户_演示")
+    flash("已用微信演示身份登录（后台未配置 AppID 时使用）", "ok")
+    return redirect(request.args.get("next") or url_for("home"))
+
+
+@app.route("/publish")
+@login_required
+def publish():
+    cats = get_db().execute(
+        "SELECT * FROM categories WHERE status='on' AND visible=1 AND form<>'link' "
+        "ORDER BY (ctype='fixed') DESC, weight ASC, id ASC").fetchall()
+    return render_template("publish.html", cats=cats)
+
+
+@app.route("/publish/<int:cid>", methods=["GET", "POST"])
+@login_required
+def publish_form(cid):
+    db = get_db()
+    cat = db.execute("SELECT * FROM categories WHERE id=? AND status='on'", (cid,)).fetchone()
+    if not cat:
+        abort(404)
+
+    if request.method == "POST":
+        # 新版表单只填一段正文，标题由正文自动截取（列表页再按字数截断加省略号）
+        body = (request.form.get("text") or request.form.get("body") or "").strip()
+        title = (request.form.get("title") or "").strip() or body.replace("\n", " ")[:40]
+        contact = request.form.get("contact", "").strip()
+        cover = ""
+        f = request.files.get("cover")
+        if f and f.filename:
+            ext = f.filename.rsplit(".", 1)[-1].lower()
+            if ext not in ALLOWED_EXT:
+                flash("仅支持 png/jpg/jpeg/gif/webp", "error")
+                return redirect(request.url)
+            name = f"{uuid.uuid4().hex}.{ext}"
+            f.save(os.path.join(UPLOAD_DIR, name))
+            cover = name
+
+        if len(body) < 4:
+            flash("正文至少写 4 个字", "error")
+            return redirect(request.url)
+
+        cur = db.execute(
+            "INSERT INTO contents (user_id,cat_id,form,title,body,cover,contact,audit,status,views,created_at)"
+            " VALUES (?,?,?,?,?,?,?,'pending','open',0,?)",
+            (g.user["id"], cid, cat["form"], title, body, cover, contact, now()))
+        cont_id = cur.lastrowid
+
+        if cat["form"] == "trade":
+            multi = 1 if request.form.get("multi") else 0
+            db.execute("INSERT INTO trade_items (content_id,multi,cond,place) VALUES (?,?,?,?)",
+                       (cont_id, multi, request.form.get("cond", "九成新"),
+                        request.form.get("place", "")))
+            if multi:
+                names = request.form.getlist("sku_name")
+                prices = request.form.getlist("sku_price")
+                stocks = request.form.getlist("sku_stock")
+                for i in range(len(prices)):
+                    try:
+                        price = float(prices[i]); stock = int(stocks[i] or 0)
+                    except ValueError:
+                        continue
+                    if price >= 0 and stock >= 0:
+                        db.execute("INSERT INTO skus (content_id,name,price,stock) VALUES (?,?,?,?)",
+                                   (cont_id, (names[i] if i < len(names) else "").strip() or "默认", price, stock))
+            else:
+                try:
+                    price = float(request.form.get("price", "0"))
+                except ValueError:
+                    price = 0
+                try:
+                    stock = int(request.form.get("stock", "1") or 1)
+                except ValueError:
+                    stock = 1
+                db.execute("INSERT INTO skus (content_id,name,price,stock) VALUES (?,?,?,?)",
+                           (cont_id, "默认", price, max(1, stock)))
+
+        elif cat["form"] == "help":
+            reward = request.form.get("reward", "")
+            try:
+                reward = float(reward) if reward else 0
+            except ValueError:
+                reward = 0
+            quota = max(1, int(request.form.get("quota", "1") or 1))
+            db.execute("INSERT INTO help_req (content_id,reward,quota,taken,deadline,escrowed)"
+                       " VALUES (?,?,?,0,?,0)",
+                       (cont_id, reward, quota, request.form.get("deadline", "")))
+
+        db.commit()
+        flash("已提交，等待审核", "ok")
+        if cat["form"] == "help" and float(request.form.get("reward", "0") or 0) > 0:
+            return redirect(url_for("help_escrow", cid=cont_id))
+        return redirect(url_for("me"))
+
+    return render_template("publish_form.html", cat=cat)
+
+
+@app.route("/help/<int:cid>/escrow", methods=["GET", "POST"])
+@login_required
+def help_escrow(cid):
+    db = get_db()
+    h = db.execute("SELECT * FROM help_req WHERE content_id=?", (cid,)).fetchone()
+    c = db.execute("SELECT * FROM contents WHERE id=?", (cid,)).fetchone()
+    if not h or not c or c["user_id"] != g.user["id"]:
+        abort(404)
+    if h["escrowed"]:
+        return redirect(url_for("content_detail", cid=cid))
+    if request.method == "POST":
+        channel = request.form.get("channel", "wechat")
+        reward = h["reward"]
+        if channel == "balance":
+            if not debit(g.user["id"], reward, "悬赏托管", f"help:{cid}"):
+                flash("余额不足，请先充值或换用微信/支付宝", "error")
+                return redirect(request.url)
+            platform_in(reward, "悬赏托管入账", f"help:{cid}")
+        else:
+            platform_in(reward, "悬赏托管入账(渠道)", f"help:{cid}")
+        db.execute("UPDATE help_req SET escrowed=1 WHERE content_id=?", (cid,))
+        db.commit()
+        flash("报酬已托管，审核通过后将公开招募", "ok")
+        return redirect(url_for("content_detail", cid=cid))
+    return render_template("pay.html", title="托管悬赏报酬", amount=h["reward"],
+                           action=url_for("help_escrow", cid=cid), back=url_for("content_detail", cid=cid))
+
+
+# ============ 详情 ============
+@app.route("/content/<int:cid>/bump", methods=["POST"])
+@login_required
+def content_bump(cid):
+    """有价格/佣金的帖子可手动刷新，刷新后按刷新时间排到前面"""
+    db = get_db()
+    c = db.execute("SELECT * FROM contents WHERE id=? AND user_id=?", (cid, g.user["id"])).fetchone()
+    if not c:
+        abort(403)
+    sku = db.execute("SELECT MIN(price) p FROM skus WHERE content_id=?", (cid,)).fetchone()
+    h = db.execute("SELECT reward FROM help_req WHERE content_id=?", (cid,)).fetchone()
+    has_value = (c["form"] == "trade" and (sku["p"] or 0) > 0) or (c["form"] == "help" and (h["reward"] or 0) > 0)
+    if not has_value:
+        flash("只有带了价格或佣金的内容才能刷新", "warn")
+        return redirect(url_for("my_contents"))
+    if c["audit"] != "online" or c["status"] != "open":
+        flash("内容未上线或已结束，不能刷新", "warn")
+        return redirect(url_for("my_contents"))
+    if c["bumped_at"]:
+        try:
+            gap = (datetime.now() - datetime.strptime(c["bumped_at"], "%Y-%m-%d %H:%M:%S")).total_seconds() / 60
+            if gap < BUMP_COOLDOWN_MIN:
+                flash(f"刚刷新过，{int(BUMP_COOLDOWN_MIN - gap) + 1} 分钟后再试", "warn")
+                return redirect(url_for("my_contents"))
+        except ValueError:
+            pass
+    db.execute("UPDATE contents SET bumped_at=? WHERE id=?", (now(), cid))
+    db.commit()
+    flash("已刷新，首页会按刷新时间展示", "ok")
+    return redirect(url_for("my_contents"))
+
+
+@app.route("/content/<int:cid>")
+def content_detail(cid):
+    db = get_db()
+    c = db.execute("SELECT c.*, u.nickname, u.college, u.school FROM contents c "
+                   "JOIN users u ON u.id=c.user_id WHERE c.id=?", (cid,)).fetchone()
+    if not c:
+        abort(404)
+    owner = g.user and g.user["id"] == c["user_id"]
+    admin = g.user and g.user["role"] == "admin"
+    if c["audit"] != "online" and not (owner or admin):
+        abort(404)
+    db.execute("UPDATE contents SET views=views+1 WHERE id=?", (cid,))
+    db.commit()
+
+    skus, h, hos = [], None, []
+    if c["form"] == "trade":
+        skus = db.execute("SELECT * FROM skus WHERE content_id=? ORDER BY id", (cid,)).fetchall()
+    elif c["form"] == "help":
+        h = db.execute("SELECT * FROM help_req WHERE content_id=?", (cid,)).fetchone()
+        hos = db.execute("SELECT ho.*, u.nickname FROM help_orders ho JOIN users u ON u.id=ho.helper_id "
+                         "WHERE ho.content_id=? ORDER BY ho.id", (cid,)).fetchall()
+    comments = db.execute("SELECT cm.*, u.nickname FROM comments cm JOIN users u ON u.id=cm.user_id "
+                          "WHERE cm.content_id=? ORDER BY cm.id", (cid,)).fetchall()
+    scope, ostate, open_offers = None, None, []
+    if g.user:
+        if not owner and c["form"] in ("trade", "help"):
+            scope = offer_scope(c)
+            ostate = offer_state(c, g.user["id"])
+        if owner:
+            open_offers = db.execute(
+                "SELECT f.*, u.nickname FROM offers f JOIN users u ON u.id=f.from_id "
+                "WHERE f.content_id=? AND f.status='open' ORDER BY f.price " + ("DESC" if c["form"] == "help" else "ASC"),
+                (cid,)).fetchall()
+    return render_template("detail.html", c=c, skus=skus, h=h, hos=hos, owner=owner,
+                           comments=comments, scope=scope, ostate=ostate, open_offers=open_offers)
+
+
+@app.route("/content/<int:cid>/comment", methods=["POST"])
+@login_required
+def comment(cid):
+    body = request.form.get("body", "").strip()
+    if body:
+        db = get_db()
+        db.execute("INSERT INTO comments (content_id,user_id,body,created_at) VALUES (?,?,?,?)",
+                   (cid, g.user["id"], body[:300], now()))
+        db.commit()
+    return redirect(url_for("content_detail", cid=cid))
+
+
+# ============ 交易：下单 / 支付 / 履约 ============
+@app.route("/order/create", methods=["POST"])
+@login_required
+def order_create():
+    db = get_db()
+    cid = int(request.form.get("content_id", 0))
+    c = db.execute("SELECT * FROM contents WHERE id=? AND audit='online' AND status='open'", (cid,)).fetchone()
+    if not c or c["user_id"] == g.user["id"]:
+        flash("商品不可购买", "error")
+        return redirect(url_for("home"))
+    sku = db.execute("SELECT * FROM skus WHERE id=?", (int(request.form.get("sku_id", 0)),)).fetchone()
+    if not sku or sku["content_id"] != cid:
+        abort(400)
+    try:
+        qty = max(1, int(request.form.get("qty", 1)))
+    except ValueError:
+        qty = 1
+    if sku["stock"] < qty:
+        flash("库存不足", "error")
+        return redirect(url_for("content_detail", cid=cid))
+
+    oid = create_trade_order(c, sku, g.user["id"], qty)
+    if not oid:
+        flash("库存不足", "error")
+        return redirect(url_for("content_detail", cid=cid))
+    o = db.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
+    order_say(o, f"{g.user['nickname']} 已拍下「{c['title'][:20]}」×{qty}，订单金额 ¥{o['amount']:.2f}，等待买家付款", with_card=True)
+    return redirect(url_for("order_pay", oid=oid))
+
+
+@app.route("/order/<int:oid>", methods=["GET", "POST"])
+@login_required
+def order_pay(oid):
+    db = get_db()
+    o = db.execute("SELECT o.*, c.title, u.nickname AS seller_name FROM orders o "
+                   "JOIN contents c ON c.id=o.content_id JOIN users u ON u.id=o.seller_id "
+                   "WHERE o.id=?", (oid,)).fetchone()
+    if not o:
+        abort(404)
+    if o["buyer_id"] != g.user["id"] and o["seller_id"] != g.user["id"] and g.user["role"] != "admin":
+        abort(403)
+
+    if request.method == "POST" and o["status"] == "unpaid" and o["buyer_id"] == g.user["id"]:
+        channel = request.form.get("channel", "sandbox")
+        if channel == "balance":
+            if not debit(g.user["id"], o["amount"], "购买商品", f"order:{oid}"):
+                flash("余额不足", "error")
+                return redirect(request.url)
+            platform_in(o["amount"], "货款入账(余额)", f"order:{oid}")
+            db.execute("UPDATE orders SET status='paid', paid_at=? WHERE id=?", (now(), oid))
+            db.execute("UPDATE skus SET sold = sold + ? WHERE id=?", (o["qty"], o["sku_id"]))
+            db.commit()
+            order_say(o, f"买家已用余额付款 ¥{o['amount']:.2f}，货款由平台托管。请卖家尽快交付")
+            flash("支付成功，货款已由平台托管", "ok")
+            return redirect(url_for("order_pay", oid=oid))
+
+        no = create_payment("order", oid, o["amount"], channel)
+        try:
+            res = pays.create_channel_payment(db, channel, no, o["amount"],
+                                              f"校园集市-{o['title']}", base_url())
+        except Exception as e:  # 通道参数错误 / 网络失败
+            db.execute("UPDATE payments SET status='failed', raw=? WHERE out_trade_no=?", (str(e)[:500], no))
+            db.commit()
+            flash(f"拉起支付失败：{e}", "error")
+            return redirect(url_for("order_pay", oid=oid))
+
+        if res["mode"] == "instant":
+            complete_payment(no, "SANDBOX", "sandbox")
+            flash("沙箱支付成功，货款已由平台托管（真实收款请在后台配置易支付/微信支付）", "ok")
+            return redirect(url_for("order_pay", oid=oid))
+        if res["mode"] == "redirect":
+            return render_template("pay_redirect.html", action=res["action"], params=res["params"], no=no)
+        return render_template("pay_qr.html", code_url=res["code_url"], no=no, o=o)
+
+    return render_template("order.html", o=o, channels=pays.channels(db),
+                           w_balance=ensure_wallet(g.user["id"])["available"])
+
+
+@app.route("/order/<int:oid>/<action>", methods=["POST"])
+@login_required
+def order_action(oid, action):
+    db = get_db()
+    o = db.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
+    if not o:
+        abort(404)
+    is_buyer, is_seller = o["buyer_id"] == g.user["id"], o["seller_id"] == g.user["id"]
+    if not (is_buyer or is_seller or g.user["role"] == "admin"):
+        abort(403)
+
+    if action == "ship" and is_seller and o["status"] == "paid":
+        db.execute("UPDATE orders SET status='shipped' WHERE id=?", (oid,))
+        db.commit()
+        o = db.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
+        order_say(o, "卖家已标记待交付，请约定时间地点；收到后点「确认履约完毕」")
+        flash("已标记待交付", "ok")
+    elif action == "confirm" and is_buyer and o["status"] in ("paid", "shipped"):
+        finish_order(oid)
+        flash("已确认收货，货款将结算给卖家", "ok")
+    elif action == "refund" and o["status"] in ("paid", "shipped"):
+        if is_buyer or is_seller or g.user["role"] == "admin":
+            db.execute("UPDATE orders SET status='refunding' WHERE id=?", (oid,))
+            db.commit()
+            notify(o["seller_id"] if is_buyer else o["buyer_id"], "aftersale", "退款申请",
+                   f"「{o['id']}」号订单发起退款，等待协商", f"order:{oid}")
+            flash("已发起退款，等待协商", "ok")
+    elif action == "agree_refund" and (is_seller or g.user["role"] == "admin") and o["status"] == "refunding":
+        db.execute("UPDATE orders SET status='refunded' WHERE id=?", (oid,))
+        platform_out(o["amount"], "退款出账", f"order:{oid}")
+        credit(o["buyer_id"], o["amount"], "退款到账", f"order:{oid}")
+        db.execute("UPDATE skus SET stock = stock + ? WHERE id=?", (o["qty"], o["sku_id"]))
+        db.commit()
+        notify(o["buyer_id"], "aftersale", "退款成功", f"¥{o['amount']:.2f} 已退回余额", f"order:{oid}")
+        flash("已同意退款", "ok")
+    return redirect(url_for("order_pay", oid=oid))
+
+
+def finish_order(oid):
+    db = get_db()
+    o = db.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
+    if not o or o["status"] in ("done", "refunded", "closed"):
+        return
+    net = round(o["amount"] - o["fee"], 2)
+    db.execute("UPDATE orders SET status='done', done_at=? WHERE id=?", (now(), oid))
+    db.commit()
+    platform_out(net, "订单结算出账", f"order:{oid}")
+    credit(o["seller_id"], net, "订单结算", f"order:{oid}")
+    o = db.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
+    order_say(o, f"买家已确认履约完毕，¥{net:.2f} 已结算给卖家（平台服务费 ¥{o['fee']:.2f}）")
+
+
+# ============ 还价（Offer） ============
+OFFER_TTL_HOURS = 24
+OFFER_MAX_DAILY = 3
+
+
+def offer_scope(c, sku_id=0):
+    """还价区间：交易须低于标价，求助须高于悬赏。返回 None 表示不可还价"""
+    db = get_db()
+    if c["form"] == "trade":
+        skus = db.execute("SELECT * FROM skus WHERE content_id=? ORDER BY id", (c["id"],)).fetchall()
+        if not skus:
+            return None
+        sku = next((s for s in skus if s["id"] == sku_id), skus[0])
+        base = round(sku["price"], 2)
+        if base <= 0.02:
+            return None
+        return {"sku": sku, "base": base, "min": 0.01, "max": round(base - 0.01, 2),
+                "tip": "报价需低于所选规格的标价（当前 ¥%.2f）" % base}
+    if c["form"] == "help":
+        h = db.execute("SELECT * FROM help_req WHERE content_id=?", (c["id"],)).fetchone()
+        if not h:
+            return None
+        base = round(h["reward"], 2)
+        return {"sku": None, "base": base, "min": round(base + 0.01, 2),
+                "max": round(base + max(base * 4, 200), 2), "h": h,
+                "tip": "加价需高于当前悬赏 ¥%.2f" % base}
+    return None
+
+
+def offer_quota(uid, cid):
+    since = (datetime.now() - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
+    used = get_db().execute(
+        "SELECT COUNT(*) c FROM offers WHERE from_id=? AND content_id=? AND created_at>=?",
+        (uid, cid, since)).fetchone()["c"]
+    return max(0, OFFER_MAX_DAILY - used)
+
+
+def offer_state(c, uid):
+    """详情页展示用：我的还价状态、能否再还价"""
+    db = get_db()
+    my = db.execute("SELECT * FROM offers WHERE content_id=? AND from_id=? ORDER BY id DESC LIMIT 1",
+                    (c["id"], uid)).fetchone()
+    quota = offer_quota(uid, c["id"])
+    can = (c["status"] == "open" and c["audit"] == "online" and quota > 0
+           and not (my and my["status"] == "open"))
+    if c["form"] == "help":
+        ho = db.execute("SELECT * FROM help_orders WHERE content_id=? AND helper_id=? "
+                        "AND status IN ('working','submitted')", (c["id"], uid)).fetchone()
+        if ho:
+            can = False
+    return {"my": my, "quota": quota, "can": can}
+
+
+@app.route("/content/<int:cid>/offer", methods=["POST"])
+@login_required
+def offer_create(cid):
+    db = get_db()
+    c = db.execute("SELECT * FROM contents WHERE id=? AND audit='online'", (cid,)).fetchone()
+    if not c:
+        abort(404)
+    back = redirect(url_for("content_detail", cid=cid))
+    if c["user_id"] == g.user["id"]:
+        flash("不能对自己的内容还价", "error")
+        return back
+    if c["status"] != "open":
+        flash("内容已结束，不能再还价", "error")
+        return back
+
+    scope = offer_scope(c, int(request.form.get("sku_id") or 0))
+    if not scope:
+        flash("该内容暂不支持还价", "error")
+        return back
+    try:
+        price = round(float(request.form.get("price", "")), 2)
+    except ValueError:
+        flash("请输入有效金额", "error")
+        return back
+    if price < scope["min"] or price > scope["max"]:
+        flash("还价需在 ¥%.2f ~ ¥%.2f 之间" % (scope["min"], scope["max"]), "error")
+        return back
+    if offer_quota(g.user["id"], cid) <= 0:
+        flash("24 小时内最多还价 3 次，请稍后再试", "error")
+        return back
+    if c["form"] == "help":
+        h = scope["h"]
+        if h["taken"] >= h["quota"]:
+            flash("名额已满，无法还价", "error")
+            return back
+        if db.execute("SELECT 1 FROM help_orders WHERE content_id=? AND helper_id=? "
+                      "AND status IN ('working','submitted')", (cid, g.user["id"])).fetchone():
+            flash("你已在履约中，无需还价", "error")
+            return back
+
+    note = request.form.get("note", "").strip()[:60]
+    conv = deal_conv(c, g.user["id"])
+    db.execute("UPDATE offers SET status='superseded', responded_at=? "
+               "WHERE content_id=? AND from_id=? AND status='open'", (now(), cid, g.user["id"]))
+    cur = db.execute(
+        "INSERT INTO offers (content_id,sku_id,from_id,to_id,form,price,base_price,status,note,conv_id,"
+        "created_at,expire_at) VALUES (?,?,?,?,?,?,?,'open',?,?,?,?)",
+        (cid, scope["sku"]["id"] if scope["sku"] else 0, g.user["id"], c["user_id"], c["form"],
+         price, scope["base"], note, conv["id"], now(),
+         (datetime.now() + timedelta(hours=OFFER_TTL_HOURS)).strftime("%Y-%m-%d %H:%M:%S")))
+    oid = cur.lastrowid
+    db.commit()
+    body = f"{g.user['nickname']} 还价 ¥{price:.2f}" + (f"（{note}）" if note else "") \
+           + f"，24 小时内有效。还剩 {offer_quota(g.user['id'], cid)} 次还价机会"
+    post_msg(conv["id"], 0, body, {"t": "offer", "id": oid})
+    flash("还价已发出，对方会在私信里回复你", "ok")
+    return back
+
+
+@app.route("/offer/<int:oid>/accept", methods=["POST"])
+@login_required
+def offer_accept(oid):
+    db = get_db()
+    f = db.execute("SELECT * FROM offers WHERE id=?", (oid,)).fetchone()
+    if not f:
+        abort(404)
+    if f["to_id"] != g.user["id"] and g.user["role"] != "admin":
+        abort(403)
+    c = db.execute("SELECT * FROM contents WHERE id=?", (f["content_id"],)).fetchone()
+    back = redirect(url_for("content_detail", cid=f["content_id"]))
+    if f["status"] != "open":
+        flash("该还价已处理或已过期", "warn")
+        return back
+    if c["status"] != "open":
+        db.execute("UPDATE offers SET status='rejected', responded_at=? WHERE id=?", (now(), oid))
+        db.commit()
+        flash("内容已结束，无法按此还价成交", "error")
+        return back
+
+    if f["form"] == "trade":
+        sku = db.execute("SELECT * FROM skus WHERE id=?", (f["sku_id"],)).fetchone()
+        if not sku or sku["stock"] < 1:
+            db.execute("UPDATE offers SET status='rejected', responded_at=? WHERE id=?", (now(), oid))
+            db.commit()
+            flash("库存不足，已自动拒绝该还价", "error")
+            return back
+        new_oid = create_trade_order(c, sku, f["from_id"], 1, price=f["price"])
+        if not new_oid:
+            flash("下单失败，库存不足", "error")
+            return back
+        db.execute("UPDATE offers SET status='accepted', order_id=?, responded_at=? WHERE id=?",
+                   (new_oid, now(), oid))
+        db.execute("UPDATE offers SET status='superseded', responded_at=? "
+                   "WHERE content_id=? AND status='open' AND id<>?", (now(), f["content_id"], oid))
+        db.commit()
+        o = db.execute("SELECT * FROM orders WHERE id=?", (new_oid,)).fetchone()
+        post_msg(f["conv_id"], 0,
+                 f"卖家同意了还价，已按 ¥{o['amount']:.2f} 生成订单，请买家在 {ORDER_EXPIRE_MIN} 分钟内付款",
+                 {"t": "order", "id": new_oid})
+        flash("已同意，订单已生成，等待对方付款", "ok")
+        return back
+
+    # 求助：发布者同意接单人的加价，需补足托管差额
+    h = db.execute("SELECT * FROM help_req WHERE content_id=?", (f["content_id"],)).fetchone()
+    if not h:
+        abort(404)
+    if h["taken"] >= h["quota"]:
+        flash("名额已满，无法成交", "error")
+        return back
+    already = round(h["reward"], 2) if h["escrowed"] else 0.0
+    delta = round(f["price"] - already, 2)
+    if delta > 0:
+        w = ensure_wallet(g.user["id"])
+        if w["available"] + 1e-9 < delta:
+            flash("余额不足，需再托管 ¥%.2f，请先充值后重试" % delta, "error")
+            return back
+        to_frozen(g.user["id"], delta, "悬赏加价补足", f"offer:{oid}")
+    db.execute("UPDATE help_req SET reward=?, escrowed=1 WHERE content_id=?", (f["price"], f["content_id"]))
+    cur = db.execute("INSERT INTO help_orders (content_id,helper_id,status,created_at) VALUES (?,?,'working',?)",
+                     (f["content_id"], f["from_id"], now()))
+    hid = cur.lastrowid
+    db.execute("UPDATE help_req SET taken = taken + 1 WHERE content_id=?", (f["content_id"],))
+    db.execute("UPDATE offers SET status='accepted', help_id=?, responded_at=? WHERE id=?", (hid, now(), oid))
+    db.execute("UPDATE offers SET status='superseded', responded_at=? WHERE content_id=? AND status='open' AND id<>?",
+               (now(), f["content_id"], oid))
+    db.commit()
+    ho = db.execute("SELECT * FROM help_orders WHERE id=?", (hid,)).fetchone()
+    post_msg(conv_id := f["conv_id"], 0,
+             f"发布者同意了还价，报酬按 ¥{f['price']:.2f} 托管，接单成功，请开始履约",
+             {"t": "help", "id": hid})
+    flash("已同意，按新报酬接单成功，差额已补足托管", "ok")
+    return back
+
+
+@app.route("/offer/<int:oid>/reject", methods=["POST"])
+@login_required
+def offer_reject(oid):
+    db = get_db()
+    f = db.execute("SELECT * FROM offers WHERE id=?", (oid,)).fetchone()
+    if not f:
+        abort(404)
+    if f["to_id"] != g.user["id"] and g.user["role"] != "admin":
+        abort(403)
+    if f["status"] == "open":
+        db.execute("UPDATE offers SET status='rejected', note=?, responded_at=? WHERE id=?",
+                   ((request.form.get("note", "").strip()[:60] or f["note"]), now(), oid))
+        db.commit()
+        post_msg(f["conv_id"], 0, "对方不同意你的还价，可重新还价（24 小时内最多 3 次）",
+                 {"t": "offer", "id": oid})
+        flash("已拒绝该还价", "ok")
+    return redirect(url_for("content_detail", cid=f["content_id"]))
+
+
+@app.route("/offer/<int:oid>/cancel", methods=["POST"])
+@login_required
+def offer_cancel(oid):
+    db = get_db()
+    f = db.execute("SELECT * FROM offers WHERE id=?", (oid,)).fetchone()
+    if not f:
+        abort(404)
+    if f["from_id"] == g.user["id"] and f["status"] == "open":
+        db.execute("UPDATE offers SET status='cancelled', responded_at=? WHERE id=?", (now(), oid))
+        db.commit()
+        post_msg(f["conv_id"], 0, "还价已撤回", {"t": "offer", "id": oid})
+    return redirect(url_for("content_detail", cid=f["content_id"]))
+
+
+# ============ 支付回调 / 查单 ============
+@app.route("/pay/notify/epay", methods=["GET", "POST"])
+def pay_notify_epay():
+    """易支付异步通知：GET 或 POST 表单，验签后落账"""
+    params = request.values.to_dict()
+    c = pay_conf()
+    try:
+        r = pays.Epay(c).verify(params)
+    except Exception as e:
+        app.logger.warning("epay verify error: %s", e)
+        return "fail"
+    if not r or not r["ok"]:
+        return "fail"
+    p = get_db().execute("SELECT * FROM payments WHERE out_trade_no=?", (r["out_trade_no"],)).fetchone()
+    if not p:
+        return "fail"
+    if abs(p["amount"] - r["money"]) > 0.01:
+        return "fail"
+    complete_payment(r["out_trade_no"], r["trade_no"], json.dumps(params, ensure_ascii=False))
+    return "success"
+
+
+@app.route("/pay/notify/wechat", methods=["POST"])
+def pay_notify_wechat():
+    """微信支付 APIv3 回调：验签 + AES-GCM 解密"""
+    c = pay_conf()
+    body = request.get_data()
+    try:
+        data = pays.Wechat(c).verify_notify(request.headers, body)
+    except Exception as e:
+        app.logger.warning("wx notify error: %s", e)
+        return {"code": "FAIL", "message": str(e)[:80]}, 401
+    if data.get("trade_state") != "SUCCESS":
+        return {"code": "SUCCESS", "message": "ignored"}
+    no = data.get("out_trade_no", "")
+    p = get_db().execute("SELECT * FROM payments WHERE out_trade_no=?", (no,)).fetchone()
+    if not p:
+        return {"code": "FAIL", "message": "unknown trade"}, 404
+    paid_fen = (data.get("amount") or {}).get("total", 0)
+    if abs(p["amount"] * 100 - paid_fen) > 1:
+        return {"code": "FAIL", "message": "amount mismatch"}, 400
+    complete_payment(no, data.get("transaction_id", ""), json.dumps(data, ensure_ascii=False))
+    return {"code": "SUCCESS", "message": "OK"}
+
+
+@app.route("/pay/return/<no>")
+def pay_return(no):
+    p = get_db().execute("SELECT * FROM payments WHERE out_trade_no=?", (no,)).fetchone()
+    if not p:
+        abort(404)
+    if p["status"] != "paid" and p["channel"].startswith("epay"):
+        # 同步返回先主动查一次单，避免异步通知延迟
+        try:
+            q = pays.Epay(pay_conf()).query(no)
+            if str(q.get("status")) == "1":
+                complete_payment(no, q.get("trade_no", ""), json.dumps(q, ensure_ascii=False))
+        except Exception:
+            pass
+    if p["kind"] == "order":
+        return redirect(url_for("order_pay", oid=p["ref_id"]))
+    return redirect(url_for("wallet"))
+
+
+@app.route("/pay/status/<no>")
+def pay_status(no):
+    """收银台轮询：返回 {paid: bool}；微信通道顺带主动查单"""
+    p = get_db().execute("SELECT * FROM payments WHERE out_trade_no=?", (no,)).fetchone()
+    if not p:
+        return {"ok": False, "paid": False}
+    if p["status"] != "paid" and p["channel"] == "wechat":
+        try:
+            q = pays.Wechat(pay_conf()).query(no)
+            if q.get("trade_state") == "SUCCESS":
+                complete_payment(no, q.get("transaction_id", ""), json.dumps(q, ensure_ascii=False))
+        except Exception:
+            pass
+    p = get_db().execute("SELECT status,kind,ref_id FROM payments WHERE out_trade_no=?", (no,)).fetchone()
+    paid = p["status"] == "paid"
+    return {"ok": True, "paid": paid,
+            "next": url_for("order_pay", oid=p["ref_id"]) if paid and p["kind"] == "order" else url_for("wallet")}
+
+
+# ============ 求助：接单 / 提交 / 确认 ============
+@app.route("/help/<int:cid>/take", methods=["POST"])
+@login_required
+def help_take(cid):
+    db = get_db()
+    h = db.execute("SELECT * FROM help_req WHERE content_id=?", (cid,)).fetchone()
+    c = db.execute("SELECT * FROM contents WHERE id=?", (cid,)).fetchone()
+    if not h or not c:
+        abort(404)
+    if c["user_id"] == g.user["id"]:
+        flash("不能接自己的求助", "error")
+    elif not h["escrowed"] and h["reward"] > 0:
+        flash("该悬赏尚未托管，暂不可接单", "error")
+    elif h["taken"] >= h["quota"]:
+        flash("名额已满", "error")
+    elif db.execute("SELECT 1 FROM help_orders WHERE content_id=? AND helper_id=?", (cid, g.user["id"])).fetchone():
+        flash("你已经接过这条求助", "error")
+    else:
+        cur = db.execute("INSERT INTO help_orders (content_id,helper_id,status,created_at) VALUES (?,?,'working',?)",
+                         (cid, g.user["id"], now()))
+        hid = cur.lastrowid
+        db.execute("UPDATE help_req SET taken = taken + 1 WHERE content_id=?", (cid,))
+        db.commit()
+        ho = db.execute("SELECT * FROM help_orders WHERE id=?", (hid,)).fetchone()
+        help_say(ho, f"{g.user['nickname']} 接单成功，已开始履约「{c['title'][:20]}」"
+                     + (f"，报酬 ¥{h['reward']:.2f}（平台托管）" if h["reward"] > 0 else "，纯互助无报酬"), with_card=True)
+        flash("接单成功，完成后请提交", "ok")
+    return redirect(url_for("content_detail", cid=cid))
+
+
+@app.route("/help/order/<int:hid>/<action>", methods=["POST"])
+@login_required
+def help_action(hid, action):
+    db = get_db()
+    ho = db.execute("SELECT * FROM help_orders WHERE id=?", (hid,)).fetchone()
+    if not ho:
+        abort(404)
+    h = db.execute("SELECT * FROM help_req WHERE content_id=?", (ho["content_id"],)).fetchone()
+    c = db.execute("SELECT * FROM contents WHERE id=?", (ho["content_id"],)).fetchone()
+
+    if action == "submit" and ho["helper_id"] == g.user["id"] and ho["status"] == "working":
+        db.execute("UPDATE help_orders SET status='submitted', submitted_at=? WHERE id=?", (now(), hid))
+        db.commit()
+        ho = db.execute("SELECT * FROM help_orders WHERE id=?", (hid,)).fetchone()
+        help_say(ho, "帮助者已提交完成，请发布者核对后点「确认履约完毕」；72 小时未处理自动结算")
+        flash("已提交，等待发布者确认", "ok")
+    elif action == "confirm" and c["user_id"] == g.user["id"] and ho["status"] == "submitted":
+        finish_help(hid)
+        flash("已确认，报酬已结算给帮助者", "ok")
+    elif action == "dispute" and c["user_id"] == g.user["id"] and ho["status"] == "submitted":
+        db.execute("UPDATE help_orders SET status='working' WHERE id=?", (hid,))
+        db.commit()
+        notify(ho["helper_id"], "aftersale", "发布者提出异议",
+               f"「{c['title']}」进入协商，报酬保持冻结", f"help:{c['id']}")
+        flash("已提出异议，报酬继续冻结，请与对方沟通或等待管理员仲裁", "warn")
+    return redirect(url_for("content_detail", cid=ho["content_id"]))
+
+
+def finish_help(hid, auto=False):
+    db = get_db()
+    ho = db.execute("SELECT * FROM help_orders WHERE id=?", (hid,)).fetchone()
+    h = db.execute("SELECT * FROM help_req WHERE content_id=?", (ho["content_id"],)).fetchone()
+    c = db.execute("SELECT * FROM contents WHERE id=?", (ho["content_id"],)).fetchone()
+    if not ho or ho["status"] != "submitted":
+        return
+    reward = h["reward"]
+    fee = round(reward * FEE_RATE, 2)
+    net = round(reward - fee, 2)
+    db.execute("UPDATE help_orders SET status='done' WHERE id=?", (hid,))
+    db.execute("UPDATE help_req SET taken = taken - 1 WHERE content_id=?", (ho["content_id"],))
+    db.commit()
+    if reward > 0:
+        platform_out(net, "悬赏结算出账", f"help:{hid}")
+        credit(ho["helper_id"], net, "悬赏结算", f"help:{hid}")
+    ho = db.execute("SELECT * FROM help_orders WHERE id=?", (hid,)).fetchone()
+    help_say(ho, f"悬赏已结算给帮助者 ¥{net:.2f}" + ("（超时自动确认）" if auto else "（发布者已确认）"))
+    remain = db.execute("SELECT taken FROM help_req WHERE content_id=?", (ho["content_id"],)).fetchone()["taken"]
+    if remain <= 0:
+        db.execute("UPDATE contents SET status='closed' WHERE id=?", (ho["content_id"],))
+        db.commit()
+
+
+# ============ 消息 ============
+def get_or_make_conv(kind, a, b, title="", ref=""):
+    db = get_db()
+    row = db.execute("SELECT * FROM conversations WHERE kind=? AND user_a=? AND user_b=? AND ref=?",
+                     (kind, a, b, ref)).fetchone()
+    if row:
+        return row
+    db.execute("INSERT INTO conversations (kind,user_a,user_b,title,ref,last_msg,last_at)"
+               " VALUES (?,?,?,?,?,'',?)", (kind, a, b, title, ref, now()))
+    db.commit()
+    return db.execute("SELECT * FROM conversations WHERE kind=? AND user_a=? AND user_b=? AND ref=?",
+                      (kind, a, b, ref)).fetchone()
+
+
+def post_msg(conv_id, sender_id, body, card=None):
+    """往会话里写一条消息，card 为卡片定位信息（订单/求助/还价）"""
+    db = get_db()
+    c = json.dumps(card, ensure_ascii=False) if card else ""
+    db.execute("INSERT INTO messages (conv_id,sender_id,body,card,is_read,created_at) VALUES (?,?,?,?,0,?)",
+               (conv_id, sender_id, body, c, now()))
+    db.execute("UPDATE conversations SET last_msg=?, last_at=? WHERE id=?", (body[:40], now(), conv_id))
+    db.commit()
+
+
+def notify(uid, kind, title, body, ref="", card=None):
+    """系统侧发起的会话消息：平台(id=0) 发给用户"""
+    conv = get_or_make_conv(kind, 0, uid, title, ref)
+    db = get_db()
+    db.execute("UPDATE conversations SET title=? WHERE id=?", (title, conv["id"]))
+    db.commit()
+    post_msg(conv["id"], 0, body, card)
+
+
+def deal_conv(c, other_uid):
+    """围绕一条内容的业务会话（还价、成单、履约进度都在这条会话里）"""
+    title = "「%s」" % excerpt(c["body"] or c["title"], 16)
+    return get_or_make_conv("deal", c["user_id"], other_uid, title, f"c:{c['id']}")
+
+
+def deal_say(c, other_uid, body, card=None, sender_id=0):
+    conv = deal_conv(c, other_uid)
+    post_msg(conv["id"], sender_id, body, card)
+    return conv
+
+
+# ---------- 卡片渲染 ----------
+def card_view(raw, uid):
+    """把消息里的卡片 JSON 还原成模板可用的最新状态"""
+    if not raw:
+        return None
+    try:
+        d = json.loads(raw)
+    except Exception:
+        return None
+    db = get_db()
+    t, rid = d.get("t"), int(d.get("id") or 0)
+    if t == "order":
+        o = db.execute("SELECT o.*, c.title, u.nickname AS seller_name, b.nickname AS buyer_name "
+                       "FROM orders o JOIN contents c ON c.id=o.content_id "
+                       "JOIN users u ON u.id=o.seller_id JOIN users b ON b.id=o.buyer_id "
+                       "WHERE o.id=?", (rid,)).fetchone()
+        if not o:
+            return None
+        return {"t": "order", "o": o, "is_buyer": o["buyer_id"] == uid, "is_seller": o["seller_id"] == uid}
+    if t == "help":
+        ho = db.execute("SELECT ho.*, c.title, c.id AS cid, c.user_id AS owner_id, u.nickname AS helper_name "
+                        "FROM help_orders ho JOIN contents c ON c.id=ho.content_id "
+                        "JOIN users u ON u.id=ho.helper_id WHERE ho.id=?", (rid,)).fetchone()
+        if not ho:
+            return None
+        h = db.execute("SELECT * FROM help_req WHERE content_id=?", (ho["content_id"],)).fetchone()
+        return {"t": "help", "ho": ho, "h": h, "is_helper": ho["helper_id"] == uid,
+                "is_owner": ho["owner_id"] == uid}
+    if t == "offer":
+        of = db.execute("SELECT f.*, c.title, u.nickname AS from_name FROM offers f "
+                        "JOIN contents c ON c.id=f.content_id JOIN users u ON u.id=f.from_id "
+                        "WHERE f.id=?", (rid,)).fetchone()
+        if not of:
+            return None
+        return {"t": "offer", "f": of, "is_from": of["from_id"] == uid, "is_to": of["to_id"] == uid}
+    return None
+
+
+# ---------- 成交统一入口 ----------
+def create_trade_order(c, sku, buyer_id, qty=1, price=None):
+    """下单/还价成交共用：预占库存并生成待支付订单，返回订单 id（库存不足返回 None）"""
+    db = get_db()
+    unit = sku["price"] if price is None else price
+    amount = round(unit * qty, 2)
+    fee = round(amount * FEE_RATE, 2)
+    cur = db.execute("UPDATE skus SET stock = stock - ? WHERE id=? AND stock >= ?", (qty, sku["id"], qty))
+    if cur.rowcount <= 0:
+        db.rollback()
+        return None
+    cur = db.execute(
+        "INSERT INTO orders (content_id,sku_id,buyer_id,seller_id,qty,amount,fee,status,created_at,expire_at)"
+        " VALUES (?,?,?,?,?,?,?,'unpaid',?,?)",
+        (c["id"], sku["id"], buyer_id, c["user_id"], qty, amount, fee, now(),
+         (datetime.now() + timedelta(minutes=ORDER_EXPIRE_MIN)).strftime("%Y-%m-%d %H:%M:%S")))
+    oid = cur.lastrowid
+    left = db.execute("SELECT COALESCE(SUM(stock),0) s FROM skus WHERE content_id=?",
+                      (c["id"],)).fetchone()["s"]
+    if left <= 0:
+        db.execute("UPDATE contents SET status='closed' WHERE id=?", (c["id"],))
+    db.commit()
+    return oid
+
+
+def order_say(o, body, with_card=False):
+    """订单进度写进双方业务会话；with_card 时同时挂订单卡"""
+    db = get_db()
+    c = db.execute("SELECT * FROM contents WHERE id=?", (o["content_id"],)).fetchone()
+    if not c:
+        return
+    conv = deal_conv(c, o["buyer_id"])
+    post_msg(conv["id"], 0, body, {"t": "order", "id": o["id"]} if with_card else None)
+
+
+def help_say(ho, body, with_card=False):
+    db = get_db()
+    c = db.execute("SELECT * FROM contents WHERE id=?", (ho["content_id"],)).fetchone()
+    if not c:
+        return
+    conv = deal_conv(c, ho["helper_id"])
+    post_msg(conv["id"], 0, body, {"t": "help", "id": ho["id"]} if with_card else None)
+
+
+def deal_conv_id(cid, owner_id, other_id):
+    row = get_db().execute("SELECT id FROM conversations WHERE kind='deal' AND user_a=? AND user_b=? AND ref=?",
+                           (owner_id, other_id, f"c:{cid}")).fetchone()
+    return row["id"] if row else 0
+
+
+def msg_pin(uid):
+    """消息页顶部的进行中订单 / 待回应还价"""
+    db = get_db()
+    orders = db.execute(
+        "SELECT o.*, c.title, s.nickname AS seller_name, b.nickname AS buyer_name, c.user_id AS owner_id "
+        "FROM orders o JOIN contents c ON c.id=o.content_id "
+        "JOIN users s ON s.id=o.seller_id JOIN users b ON b.id=o.buyer_id "
+        "WHERE (o.buyer_id=? OR o.seller_id=?) AND o.status IN ('unpaid','paid','shipped') "
+        "ORDER BY o.id DESC LIMIT 5", (uid, uid)).fetchall()
+    helps = db.execute(
+        "SELECT ho.*, c.title, c.user_id AS owner_id, u.nickname AS helper_name "
+        "FROM help_orders ho JOIN contents c ON c.id=ho.content_id JOIN users u ON u.id=ho.helper_id "
+        "WHERE (ho.helper_id=? OR c.user_id=?) AND ho.status IN ('working','submitted') "
+        "ORDER BY ho.id DESC LIMIT 5", (uid, uid)).fetchall()
+    offers = db.execute(
+        "SELECT f.*, c.title, u.nickname AS from_name FROM offers f "
+        "JOIN contents c ON c.id=f.content_id JOIN users u ON u.id=f.from_id "
+        "WHERE f.to_id=? AND f.status='open' ORDER BY f.id DESC LIMIT 5", (uid,)).fetchall()
+    return {"orders": orders, "helps": helps, "offers": offers}
+
+
+@app.route("/msg")
+@login_required
+def msg_list():
+    db = get_db()
+    convs = db.execute(
+        "SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conv_id=c.id AND m.is_read=0 "
+        "AND m.sender_id<>?) AS unread FROM conversations c WHERE c.user_a=? OR c.user_b=? "
+        "ORDER BY c.last_at DESC", (g.user["id"], g.user["id"], g.user["id"])).fetchall()
+    deals = [c for c in convs if c["kind"] == "deal"]
+    others = [c for c in convs if c["kind"] != "deal"]
+    return render_template("msg.html", convs=convs, deals=deals, others=others,
+                           deal_unread=sum(c["unread"] or 0 for c in deals),
+                           pin=msg_pin(g.user["id"]),
+                           ORDER_ST={o: s for o, s in [
+                               ("unpaid", "待付款"), ("paid", "待交付"), ("shipped", "待收货"),
+                               ("done", "已完成"), ("closed", "已关闭"), ("refunding", "退款中"),
+                               ("refunded", "已退款")]},
+                           HELP_ST={"working": "履约中", "submitted": "待确认", "done": "已结算"})
+
+
+@app.route("/msg/<int:cid>", methods=["GET", "POST"])
+@login_required
+def chat(cid):
+    db = get_db()
+    conv = db.execute("SELECT * FROM conversations WHERE id=?", (cid,)).fetchone()
+    if not conv or g.user["id"] not in (conv["user_a"], conv["user_b"]):
+        abort(404)
+    if request.method == "POST":
+        body = request.form.get("body", "").strip()
+        if body:
+            db.execute("INSERT INTO messages (conv_id,sender_id,body,is_read,created_at) VALUES (?,?,?,0,?)",
+                       (cid, g.user["id"], body[:500], now()))
+            db.execute("UPDATE conversations SET last_msg=?, last_at=? WHERE id=?",
+                       (body[:40], now(), cid))
+            db.commit()
+        return redirect(url_for("chat", cid=cid))
+    db.execute("UPDATE messages SET is_read=1 WHERE conv_id=? AND sender_id<>?", (cid, g.user["id"]))
+    db.commit()
+    rows = db.execute("SELECT m.*, u.nickname FROM messages m LEFT JOIN users u ON u.id=m.sender_id "
+                      "WHERE m.conv_id=? ORDER BY m.id", (cid,)).fetchall()
+    msgs = []
+    for r in rows:
+        m = dict(r)
+        m["cv"] = card_view(m.get("card"), g.user["id"])
+        msgs.append(m)
+    # 会话顶部：当前进行中的业务单
+    active = None
+    if conv["kind"] == "deal" and conv["ref"].startswith("c:"):
+        cid = int(conv["ref"].split(":")[1])
+        cc = db.execute("SELECT * FROM contents WHERE id=?", (cid,)).fetchone()
+        if cc and cc["form"] == "trade":
+            o = db.execute("SELECT o.*, u.nickname AS seller_name, b.nickname AS buyer_name FROM orders o "
+                           "JOIN users u ON u.id=o.seller_id JOIN users b ON b.id=o.buyer_id "
+                           "WHERE o.content_id=? AND (o.buyer_id=? OR o.seller_id=?) "
+                           "AND o.status IN ('unpaid','paid','shipped') ORDER BY o.id DESC LIMIT 1",
+                           (cid, g.user["id"], g.user["id"])).fetchone()
+            if o:
+                active = {"t": "order", "o": o, "is_buyer": o["buyer_id"] == g.user["id"],
+                          "is_seller": o["seller_id"] == g.user["id"]}
+        elif cc and cc["form"] == "help":
+            ho = db.execute("SELECT ho.*, c.user_id AS owner_id, u.nickname AS helper_name FROM help_orders ho "
+                            "JOIN contents c ON c.id=ho.content_id JOIN users u ON u.id=ho.helper_id "
+                            "WHERE ho.content_id=? AND ho.status IN ('working','submitted') "
+                            "ORDER BY ho.id DESC LIMIT 1", (cid,)).fetchone()
+            if ho:
+                hh = db.execute("SELECT * FROM help_req WHERE content_id=?", (cid,)).fetchone()
+                active = {"t": "help", "ho": ho, "h": hh, "is_helper": ho["helper_id"] == g.user["id"],
+                          "is_owner": ho["owner_id"] == g.user["id"]}
+    return render_template("chat.html", conv=conv, msgs=msgs, active=active,
+                           ORDER_ST={"unpaid": "待付款", "paid": "待交付", "shipped": "待收货",
+                                     "done": "已完成", "closed": "已关闭", "refunding": "退款中",
+                                     "refunded": "已退款"},
+                           HELP_ST={"working": "履约中", "submitted": "待确认", "done": "已结算", "closed": "已关闭"})
+
+
+@app.route("/msg/start/<int:uid>", methods=["POST"])
+@login_required
+def msg_start(uid):
+    if uid == g.user["id"]:
+        return redirect(url_for("msg_list"))
+    conv = get_or_make_conv("private", g.user["id"], uid, f"与 {g.user['nickname']} 的会话", "")
+    return redirect(url_for("chat", cid=conv["id"]))
+
+
+# ============ 我的 / 钱包 / 设置 ============
+@app.route("/me")
+@login_required
+def me():
+    db = get_db()
+    w = ensure_wallet(g.user["id"])
+    stat = {
+        "pub": db.execute("SELECT COUNT(*) c FROM contents WHERE user_id=?", (g.user["id"],)).fetchone()["c"],
+        "buy": db.execute("SELECT COUNT(*) c FROM orders WHERE buyer_id=?", (g.user["id"],)).fetchone()["c"],
+        "sell": db.execute("SELECT COUNT(*) c FROM orders WHERE seller_id=?", (g.user["id"],)).fetchone()["c"],
+        "help": db.execute("SELECT COUNT(*) c FROM help_orders WHERE helper_id=?", (g.user["id"],)).fetchone()["c"],
+    }
+    return render_template("me.html", w=w, stat=stat,
+                           partner=db.execute("SELECT * FROM partners WHERE user_id=?", (g.user["id"],)).fetchall())
+
+
+@app.route("/wallet")
+@login_required
+def wallet():
+    db = get_db()
+    w = ensure_wallet(g.user["id"])
+    logs = db.execute("SELECT * FROM wallet_logs WHERE user_id=? ORDER BY id DESC LIMIT 50",
+                      (g.user["id"],)).fetchall()
+    wd = db.execute("SELECT * FROM withdrawals WHERE user_id=? ORDER BY id DESC LIMIT 20",
+                    (g.user["id"],)).fetchall()
+    return render_template("wallet.html", w=w, logs=logs, wd=wd, channels=pays.channels(db))
+
+
+@app.route("/wallet/recharge", methods=["POST"])
+@login_required
+def recharge():
+    try:
+        amount = round(float(request.form.get("amount", "0")), 2)
+    except ValueError:
+        amount = 0
+    if amount <= 0 or amount > 500:
+        flash("充值金额需在 0.01 到 500 元之间", "error")
+        return redirect(url_for("wallet"))
+    channel = request.form.get("channel", "sandbox")
+    no = create_payment("recharge", g.user["id"], amount, channel)
+    try:
+        res = pays.create_channel_payment(get_db(), channel, no, amount, "校园集市-余额充值", base_url())
+    except Exception as e:
+        get_db().execute("UPDATE payments SET status='failed', raw=? WHERE out_trade_no=?", (str(e)[:500], no))
+        get_db().commit()
+        flash(f"拉起支付失败：{e}", "error")
+        return redirect(url_for("wallet"))
+    if res["mode"] == "instant":
+        complete_payment(no, "SANDBOX", "sandbox")
+        flash(f"充值 ¥{amount:.2f} 成功（沙箱）", "ok")
+        return redirect(url_for("wallet"))
+    if res["mode"] == "redirect":
+        return render_template("pay_redirect.html", action=res["action"], params=res["params"], no=no)
+    return render_template("pay_qr.html", code_url=res["code_url"], no=no, o=None)
+
+
+@app.route("/wallet/withdraw", methods=["POST"])
+@login_required
+def withdraw():
+    db = get_db()
+    try:
+        amount = round(float(request.form.get("amount", "0")), 2)
+    except ValueError:
+        amount = 0
+    w = ensure_wallet(g.user["id"])
+    if not g.user["realname"]:
+        flash("提现需先完成实名认证", "error")
+        return redirect(url_for("settings"))
+    if amount < 1 or amount > w["available"]:
+        flash("提现金额不合法或超过可用余额", "error")
+        return redirect(url_for("wallet"))
+    db.execute("INSERT INTO withdrawals (user_id,amount,channel,status,created_at) VALUES (?,?,?,'pending',?)",
+               (g.user["id"], amount, request.form.get("channel", "wechat"), now()))
+    db.execute("UPDATE wallets SET available = available - ?, frozen = frozen + ? WHERE user_id=?",
+               (amount, amount, g.user["id"]))
+    db.commit()
+    wlog(g.user["id"], "freeze", amount, "提现冻结", "withdraw")
+    flash("提现申请已提交，等待审核（T+1）", "ok")
+    return redirect(url_for("wallet"))
+
+
+@app.route("/orders")
+@login_required
+def my_orders():
+    db = get_db()
+    role = request.args.get("role", "buy")
+    field = "buyer_id" if role == "buy" else "seller_id"
+    rows = db.execute(f"SELECT o.*, c.title, u.nickname AS other FROM orders o "
+                      f"JOIN contents c ON c.id=o.content_id "
+                      f"JOIN users u ON u.id={'seller_id' if role == 'buy' else 'buyer_id'} "
+                      f"WHERE o.{field}=? ORDER BY o.id DESC", (g.user["id"],)).fetchall()
+    return render_template("orders.html", rows=rows, role=role)
+
+
+@app.route("/my/contents")
+@login_required
+def my_contents():
+    db = get_db()
+    rows = db.execute("SELECT c.*, cat.name AS cat_name,"
+                      " (SELECT MIN(price) FROM skus s WHERE s.content_id=c.id) AS min_price,"
+                      " (SELECT reward FROM help_req h WHERE h.content_id=c.id) AS reward"
+                      " FROM contents c JOIN categories cat ON cat.id=c.cat_id "
+                      "WHERE c.user_id=? ORDER BY c.id DESC", (g.user["id"],)).fetchall()
+    t = datetime.now()
+    out = []
+    for r in rows:
+        d = dict(r)
+        has_value = (r["form"] == "trade" and (r["min_price"] or 0) > 0) or \
+                    (r["form"] == "help" and (r["reward"] or 0) > 0)
+        cd = 0
+        if r["bumped_at"]:
+            try:
+                cd = int(BUMP_COOLDOWN_MIN - (t - datetime.strptime(r["bumped_at"], "%Y-%m-%d %H:%M:%S")).total_seconds() / 60)
+            except ValueError:
+                cd = 0
+        d["has_value"] = has_value
+        d["cooldown"] = max(0, cd)
+        d["can_bump"] = has_value and r["audit"] == "online" and r["status"] == "open" and d["cooldown"] == 0
+        out.append(d)
+    return render_template("my_contents.html", rows=out)
+
+
+@app.route("/my/helps")
+@login_required
+def my_helps():
+    db = get_db()
+    mine = db.execute("SELECT c.*, h.reward, h.quota, h.taken FROM contents c "
+                      "JOIN help_req h ON h.content_id=c.id WHERE c.user_id=? ORDER BY c.id DESC",
+                      (g.user["id"],)).fetchall()
+    took = db.execute("SELECT ho.*, c.title, c.id AS cid, h.reward FROM help_orders ho "
+                      "JOIN contents c ON c.id=ho.content_id JOIN help_req h ON h.content_id=c.id "
+                      "WHERE ho.helper_id=? ORDER BY ho.id DESC", (g.user["id"],)).fetchall()
+    return render_template("my_helps.html", mine=mine, took=took)
+
+
+@app.route("/settings", methods=["GET", "POST"])
+@login_required
+def settings():
+    db = get_db()
+    if request.method == "POST":
+        act = request.form.get("act", "profile")
+        if act == "password":
+            old = request.form.get("old", "")
+            new = request.form.get("new", "")
+            new2 = request.form.get("new2", "")
+            if g.user["pwd_set"] and not check_password_hash(g.user["password_hash"], old):
+                flash("原密码不对", "error")
+            elif len(new) < 6:
+                flash("新密码至少 6 位", "error")
+            elif new != new2:
+                flash("两次输入不一致", "error")
+            else:
+                db.execute("UPDATE users SET password_hash=?, pwd_set=1 WHERE id=?",
+                           (generate_password_hash(new), g.user["id"]))
+                db.commit()
+                flash("密码已设置，之后可用账号密码登录", "ok")
+            return redirect(url_for("settings"))
+
+        nickname = request.form.get("nickname", "").strip()
+        realname = request.form.get("realname", "").strip()
+        phone = request.form.get("phone", "").strip()
+        if nickname and not (2 <= len(nickname) <= 20):
+            flash("昵称需 2-20 个字", "error")
+            return redirect(url_for("settings"))
+        if nickname and nickname != g.user["nickname"]:
+            db.execute("UPDATE users SET nickname=? WHERE id=?", (nickname, g.user["id"]))
+            # 微信账号的登录名跟随昵称，保留唯一性
+            if g.user["wx_openid"]:
+                db.execute("UPDATE users SET username=? WHERE id=?",
+                           (_uniq_username(db, nickname), g.user["id"]))
+        db.execute("UPDATE users SET realname=?, phone=? WHERE id=?", (realname, phone, g.user["id"]))
+        db.commit()
+        flash("资料已保存", "ok")
+        return redirect(url_for("settings"))
+    wx = wx_login_conf()
+    return render_template("settings.html", wx_on=(wx["wx_login_on"] == "1" and bool(wx["wx_login_appid"])))
+
+
+# ============ 合伙人 ============
+@app.route("/partner", methods=["GET", "POST"])
+@login_required
+def partner_center():
+    db = get_db()
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        url = request.form.get("url", "").strip()
+        if not name or not url.startswith("https://"):
+            flash("名称必填，地址必须是 https 开头", "error")
+        else:
+            db.execute("INSERT INTO partners (user_id,name,subcat,intro,url,status,created_at)"
+                       " VALUES (?,?,?,?,?,'pending',?)",
+                       (g.user["id"], name, request.form.get("subcat", ""), request.form.get("intro", ""), url, now()))
+            db.commit()
+            flash("已提交，等待管理员审核", "ok")
+        return redirect(url_for("partner_center"))
+    mine = db.execute("SELECT * FROM partners WHERE user_id=? ORDER BY id DESC", (g.user["id"],)).fetchall()
+    return render_template("partner.html", mine=mine, is_partner=g.user["role"] in ("partner", "admin"))
+
+
+# ============ 管理后台 ============
+@app.route("/admin")
+@admin_required
+def admin():
+    db = get_db()
+    tab = request.args.get("tab", "audit")
+    data = {
+        "contents": db.execute("SELECT c.*, u.nickname, cat.name AS cat_name FROM contents c "
+                               "JOIN users u ON u.id=c.user_id JOIN categories cat ON cat.id=c.cat_id "
+                               "WHERE c.audit='pending' ORDER BY c.id DESC").fetchall(),
+        "cats": db.execute("SELECT c.*, (SELECT COUNT(*) FROM contents x WHERE x.cat_id=c.id) AS cnt "
+                           "FROM categories c ORDER BY (c.ctype='fixed') DESC, c.weight ASC, c.id").fetchall(),
+        "partners": db.execute("SELECT p.*, u.nickname FROM partners p JOIN users u ON u.id=p.user_id "
+                               "WHERE p.status='pending' ORDER BY p.id DESC").fetchall(),
+        "withdraws": db.execute("SELECT w.*, u.nickname FROM withdrawals w JOIN users u ON u.id=w.user_id "
+                                "WHERE w.status='pending' ORDER BY w.id DESC").fetchall(),
+        "users": db.execute("SELECT * FROM users ORDER BY id").fetchall(),
+        "disputes": db.execute("SELECT o.*, c.title, u.nickname AS buyer FROM orders o "
+                               "JOIN contents c ON c.id=o.content_id JOIN users u ON u.id=o.buyer_id "
+                               "WHERE o.status IN ('refunding') ORDER BY o.id DESC").fetchall(),
+    }
+    stats = {
+        "pending": len(data["contents"]) + len(data["partners"]) + len(data["withdraws"]),
+        "users": db.execute("SELECT COUNT(*) c FROM users").fetchone()["c"],
+        "online": db.execute("SELECT COUNT(*) c FROM contents WHERE audit='online'").fetchone()["c"],
+        "gmv": db.execute("SELECT IFNULL(SUM(amount),0) s FROM orders WHERE status IN ('paid','shipped','done')").fetchone()["s"],
+        "fee": db.execute("SELECT IFNULL(SUM(fee),0) s FROM orders WHERE status='done'").fetchone()["s"],
+    }
+    return render_template("admin.html", tab=tab, d=data, stats=stats,
+                           pay=pays.conf(db), channels=pays.channels(db), base=base_url(), wx=wx_login_conf())
+
+
+@app.route("/admin/audit/<kind>/<int:oid>", methods=["POST"])
+@admin_required
+def admin_audit(kind, oid):
+    db = get_db()
+    ok = request.form.get("result") == "ok"
+    if kind == "content":
+        db.execute("UPDATE contents SET audit=? WHERE id=?", ("online" if ok else "rejected", oid))
+    elif kind == "partner":
+        p = db.execute("SELECT * FROM partners WHERE id=?", (oid,)).fetchone()
+        db.execute("UPDATE partners SET status=? WHERE id=?", ("online" if ok else "rejected", oid))
+        if ok and p:
+            db.execute("UPDATE users SET role='partner' WHERE id=? AND role='student'", (p["user_id"],))
+    elif kind == "withdraw":
+        w = db.execute("SELECT * FROM withdrawals WHERE id=?", (oid,)).fetchone()
+        if w:
+            if ok:
+                db.execute("UPDATE withdrawals SET status='paid', handled_at=? WHERE id=?", (now(), oid))
+                db.execute("UPDATE wallets SET frozen = frozen - ? WHERE user_id=?", (w["amount"], w["user_id"]))
+                wlog(w["user_id"], "out", w["amount"], "提现到账", "withdraw")
+            else:
+                db.execute("UPDATE withdrawals SET status='rejected', handled_at=? WHERE id=?", (now(), oid))
+                db.execute("UPDATE wallets SET frozen = frozen - ?, available = available + ? WHERE user_id=?",
+                           (w["amount"], w["amount"], w["user_id"]))
+                wlog(w["user_id"], "unfreeze", w["amount"], "提现驳回退回", "withdraw")
+    db.execute("INSERT INTO audits (kind,target_id,result,reason,admin_id,created_at) VALUES (?,?,?,?,?,?)",
+               (kind, oid, "ok" if ok else "no", request.form.get("reason", ""), g.user["id"], now()))
+    db.commit()
+    flash("已处理", "ok")
+    return redirect(request.referrer or url_for("admin"))
+
+
+@app.route("/admin/cat/save", methods=["POST"])
+@admin_required
+def admin_cat_save():
+    db = get_db()
+    cid = request.form.get("id", "")
+    name = request.form.get("name", "").strip()
+    form = request.form.get("form", "post")
+    weight = request.form.get("weight", "100")
+    visible = 1 if request.form.get("visible") else 0
+    try:
+        weight = int(weight)
+    except ValueError:
+        weight = 100
+    if cid:
+        db.execute("UPDATE categories SET name=?, form=?, weight=?, visible=? WHERE id=? AND ctype='ops'",
+                   (name, form, weight, visible, int(cid)))
+    elif name:
+        db.execute("INSERT INTO categories (name,ctype,form,weight,visible,status,created_at)"
+                   " VALUES (?,'ops',?,?,?,'on',?)", (name, form, weight, visible, now()))
+    db.commit()
+    flash("分类已保存", "ok")
+    return redirect(url_for("admin", tab="cats"))
+
+
+@app.route("/admin/cat/<int:cid>/<action>", methods=["POST"])
+@admin_required
+def admin_cat_action(cid, action):
+    db = get_db()
+    if action == "archive":
+        db.execute("UPDATE categories SET status='archived', visible=0 WHERE id=? AND ctype='ops'", (cid,))
+    elif action == "restore":
+        db.execute("UPDATE categories SET status='on' WHERE id=?", (cid,))
+    elif action == "toggle":
+        db.execute("UPDATE categories SET visible = 1 - visible WHERE id=?", (cid,))
+    db.commit()
+    flash("已更新", "ok")
+    return redirect(url_for("admin", tab="cats"))
+
+
+@app.route("/admin/user/<int:uid>/toggle", methods=["POST"])
+@admin_required
+def admin_user_toggle(uid):
+    db = get_db()
+    u = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if u and u["role"] != "admin":
+        db.execute("UPDATE users SET status=? WHERE id=?",
+                   ("banned" if u["status"] == "active" else "active", uid))
+        db.commit()
+        flash("已更新用户状态", "ok")
+    return redirect(url_for("admin", tab="users"))
+
+
+@app.route("/admin/announce", methods=["POST"])
+@admin_required
+def admin_announce():
+    db = get_db()
+    title = request.form.get("title", "").strip()
+    body = request.form.get("body", "").strip()
+    if title:
+        db.execute("INSERT INTO announcements (title,body,push,author_id,created_at) VALUES (?,?,1,?,?)",
+                   (title, body, g.user["id"], now()))
+        db.commit()
+        for u in db.execute("SELECT id FROM users WHERE status='active'").fetchall():
+            notify(u["id"], "notice", f"公告：{title}", body[:60], "notice")
+        flash("公告已推送全体用户", "ok")
+    return redirect(url_for("admin", tab="notice"))
+
+
+@app.route("/admin/pay/save", methods=["POST"])
+@admin_required
+def admin_pay_save():
+    db = get_db()
+    flags = ["pay_sandbox_on", "pay_epay_on", "pay_wx_on", "wx_login_on", "wx_mini_sec_on"]
+    texts = ["pay_epay_gateway", "pay_epay_pid", "pay_epay_key", "pay_epay_type",
+             "pay_wx_appid", "pay_wx_mchid", "pay_wx_serial", "pay_wx_keypath",
+             "pay_wx_pubkeypath", "pay_wx_apiv3", "pay_wx_notify", "pay_base_url",
+             "wx_login_appid", "wx_login_secret", "wx_login_redirect",
+             "wx_mini_appid", "wx_mini_secret", "pay_wx_mini_appid"]
+    for k in flags:
+        v = "1" if request.form.get(k) else "0"
+        db.execute("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+    for k in texts:
+        v = request.form.get(k, "").strip()
+        db.execute("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+    db.commit()
+    flash("支付配置已保存", "ok")
+    return redirect(url_for("admin", tab="pay"))
+
+
+@app.errorhandler(403)
+def e403(e):
+    return render_template("error.html", code=403, msg="没有权限"), 403
+
+
+@app.errorhandler(404)
+def e404(e):
+    return render_template("error.html", code=404, msg="内容不存在或已下架"), 404
+
+
+init_db()
+app.jinja_env.globals["deal_conv_id"] = deal_conv_id
+
+# 小程序 / 第三方客户端用的 JSON API
+from api import api_bp  # noqa: E402
+app.register_blueprint(api_bp)
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5002)), debug=False)

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}我的钱包 · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap">
+  <h1 class="h1">我的钱包</h1>
+
+  <div class="card" style="padding:18px 16px;background:linear-gradient(135deg,#3b6ef6,#6f9bff);color:#fff">
+    <div style="font-size:12.5px;opacity:.85">可用余额（元）</div>
+    <div style="font-size:32px;font-weight:800;letter-spacing:-1px">{{ '%.2f'|format(w['available']) }}</div>
+    <div style="display:flex;gap:20px;margin-top:10px;font-size:12.5px;opacity:.9">
+      <span>冻结 ¥{{ '%.2f'|format(w['frozen']) }}</span>
+      <span>待结算 ¥{{ '%.2f'|format(w['pending']) }}</span>
+    </div>
+  </div>
+
+  <div class="card" style="padding:16px;margin-top:12px">
+    <b style="font-size:14.5px">充值</b>
+    <form method="post" action="{{ url_for('recharge') }}" style="margin-top:10px">
+      <input type="number" name="amount" step="0.01" min="0.01" max="500" placeholder="金额，单笔 ≤ 500" required style="margin-bottom:8px">
+      <select name="channel" style="margin-bottom:9px">
+        {% for ch in channels %}<option value="{{ ch.key }}">{{ ch.label }}</option>{% endfor %}
+      </select>
+      <button class="btn block" type="submit">去支付</button>
+    </form>
+    <div class="hr"></div>
+    <b style="font-size:14.5px">提现</b>
+    {% if not g.user['realname'] %}
+      <p class="muted" style="margin:8px 0 0">提现需先实名：<a href="{{ url_for('settings') }}" style="color:var(--pri)">去填写实名信息</a></p>
+    {% else %}
+      <form method="post" action="{{ url_for('withdraw') }}" style="display:flex;gap:9px;margin-top:10px">
+        <input type="number" name="amount" step="0.01" min="1" placeholder="最低 1 元" required>
+        <button class="btn ghost" type="submit">申请提现</button>
+      </form>
+      <p class="muted" style="margin:8px 0 0">提交后进入待审核，通过后 T+1 到账</p>
+    {% endif %}
+  </div>
+
+  {% if wd %}
+  <div class="card" style="padding:6px 16px;margin-top:12px">
+    <b style="font-size:14px;display:block;padding:10px 0 4px">提现记录</b>
+    {% for x in wd %}
+    <div class="kv"><span>{{ x['created_at'][:16] }} · {{ x['channel'] }}</span>
+      <span>¥{{ '%.2f'|format(x['amount']) }}
+        <span class="tag {{ 'mint' if x['status']=='paid' else ('red' if x['status']=='rejected' else 'warn') }}">
+          {{ {'pending':'审核中','paid':'已到账','rejected':'已驳回'}[x['status']] }}</span></span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="card" style="padding:6px 16px;margin-top:12px">
+    <b style="font-size:14px;display:block;padding:10px 0 4px">资金流水</b>
+    {% for l in logs %}
+    <div class="kv">
+      <span>{{ l['created_at'][5:16] }} · {{ l['kind'] }}{% if l['ref'] %} · {{ l['ref'] }}{% endif %}</span>
+      <span style="color:{{ 'var(--mint)' if l['direction']=='in' else 'var(--ink2)' }}">
+        {{ '+' if l['direction'] in ('in','unfreeze') else '-' }}{{ '%.2f'|format(l['amount']) }}
+      </span>
+    </div>
+    {% else %}
+    <p class="muted" style="padding:12px 0">还没有资金变动</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

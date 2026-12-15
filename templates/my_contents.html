@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}我的发布 · 校园集市{% endblock %}
+{% block content %}
+<div class="wrap" style="padding-bottom:6px"><h1 class="h1">我的发布</h1></div>
+{% for c in rows %}
+<div class="row" style="align-items:flex-start">
+  <a class="r-main" href="{{ url_for('content_detail', cid=c['id']) }}" style="text-decoration:none;color:inherit">
+    <div class="r-t">{{ c['body']|excerpt(40) if c['body'] else c['title'] }}</div>
+    <div class="r-s">
+      {{ c['cat_name'] }} · 发布 {{ c['created_at'][5:16] }}
+      {% if c['bumped_at'] %} · 刷新 {{ c['bumped_at'][5:16] }}{% endif %}
+    </div>
+  </a>
+  <div style="text-align:right;flex-shrink:0">
+    <span class="tag {{ 'mint' if c['audit']=='online' else ('red' if c['audit']=='rejected' else 'warn') }}">
+      {{ {'pending':'待审核','online':'已上线','rejected':'已驳回'}[c['audit']] }}</span>
+    <div class="muted" style="margin-top:4px">{{ c['views'] }} 浏览</div>
+    {% if c['has_value'] %}
+      {% if c['can_bump'] %}
+      <form method="post" action="{{ url_for('content_bump', cid=c['id']) }}" style="margin-top:6px">
+        <button class="btn sm ghost" type="submit">刷新</button>
+      </form>
+      {% else %}
+      <div class="muted" style="margin-top:6px;font-size:12px">
+        {% if c['cooldown'] > 0 %}{{ c['cooldown'] }} 分钟后可刷新{% else %}不可刷新{% endif %}
+      </div>
+      {% endif %}
+    {% endif %}
+  </div>
+</div>
+{% else %}
+<div class="empty"><div class="em">发</div>还没有发布过内容</div>
+{% endfor %}
+<p class="muted" style="padding:8px 16px 20px;font-size:12px">
+  带价格或佣金的内容可手动刷新，刷新后按刷新时间排在首页前面（30 分钟内只能刷一次）。
+</p>
+{% endblock %}

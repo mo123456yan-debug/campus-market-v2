@@ -1,0 +1,17 @@
+<view class="wrap">
+  <view class="card">
+    <view class="label">个人资料</view>
+    <view class="field"><text>昵称</text><input data-f="nickname" value="{{nickname}}" bindinput="onF" placeholder="2-20 字" /></view>
+    <view class="field"><text>真实姓名</text><input data-f="realname" value="{{realname}}" bindinput="onF" placeholder="用于提现" /></view>
+    <view class="field"><text>手机号</text><input data-f="phone" value="{{phone}}" bindinput="onF" placeholder="选填" /></view>
+    <view class="btn mt" bindtap="saveProfile">保存资料</view>
+  </view>
+
+  <view class="card">
+    <view class="label">修改密码</view>
+    <view class="field"><text>原密码</text><input password="true" data-f="old" value="{{old}}" bindinput="onF" placeholder="微信登录账号可留空" /></view>
+    <view class="field"><text>新密码</text><input password="true" data-f="neo" value="{{neo}}" bindinput="onF" placeholder="至少 6 位" /></view>
+    <view class="field"><text>确认</text><input password="true" data-f="neo2" value="{{neo2}}" bindinput="onF" placeholder="再输一次" /></view>
+    <view class="btn mt" bindtap="savePassword">更新密码</view>
+  </view>
+</view>

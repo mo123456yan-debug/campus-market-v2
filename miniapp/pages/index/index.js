@@ -4,7 +4,7 @@
 const api = require('../../utils/api')
 Page({
   data: { cats: [], cat: 0, q: '', items: [], notices: [], partners: [], pTotal: 0, loading: false, logged: false,
-    mySchool: '', nSchools: 0 },
+    mySchool: '', nSchools: 0, nickname: '' },
   onLoad() {
     this.setData({ logged: !!getApp().globalData.token })
     api.get('/api/cats').then(r => this.setData({ cats: r.items })).catch(() => {})
@@ -18,14 +18,16 @@ Page({
     this.loadMine()
   },
   loadMine() {
-    if (!getApp().globalData.token) { this.setData({ mySchool: '', nSchools: 0 }); return }
+    if (!getApp().globalData.token) { this.setData({ mySchool: '', nSchools: 0, nickname: '' }); return }
     api.get('/api/me').then(r => {
       this.setData({
-        mySchool: (r.schools || []).filter(s => s.is_current).map(s => s.name)[0] || '还没选择学校',
-        nSchools: (r.schools || []).length
+        mySchool: (r.schools || []).filter(s => s.is_current).map(s => s.name)[0] || '选择学校',
+        nSchools: (r.schools || []).length,
+        nickname: (r.user && r.user.nickname) || '我的'
       })
     }).catch(() => {})
   },
+  goMe() { wx.switchTab({ url: '/pages/me/me' }) },
   goSchools() { wx.navigateTo({ url: '/pages/schools/schools' }) },
   onPullDownRefresh() { this.loadPartners(); this.load(() => wx.stopPullDownRefresh()) },
   loadPartners() {

@@ -3,21 +3,48 @@
 {% block content %}
 <div class="wrap" style="padding-bottom:6px">
   <h1 class="h1">第三方服务</h1>
-  <p class="muted" style="margin:0">校内合作服务入口，点击后跳转外部页面，平台不对其服务质量与资金安全负责。</p>
+  <p class="muted" style="margin:0">校内合作服务入口，点击后跳转外部页面，平台不对其服务质量与资金安全负责。{% if total %}当前 {{ total }} 家在线{% endif %}</p>
 </div>
 
+{% if mine and mine['status'] != 'online' %}
+<div class="wrap" style="padding:8px 16px 0">
+  <div class="card" style="padding:12px 14px">
+    <b style="font-size:13.5px">{{ mine['name'] }}</b>
+    {% if mine['status'] == 'pending' %}
+      <span class="tag warn">待审核</span>
+      <p class="muted" style="margin:6px 0 0">已提交，管理员审核通过后就会出现在这里。</p>
+    {% elif mine['status'] == 'rejected' %}
+      <span class="tag red">未通过</span>
+      <p class="muted" style="margin:6px 0 0">申请未通过，可修改服务信息后重新提交。</p>
+    {% else %}
+      <span class="tag">已下线</span>
+      <p class="muted" style="margin:6px 0 0">当前未展示给其他人。</p>
+    {% endif %}
+    <a class="mr-go" style="display:inline-block;margin-top:8px" href="{{ url_for('partner_center') }}">去管理</a>
+  </div>
+</div>
+{% endif %}
+
 {% for group, items in groups.items() %}
-<div class="wrap" style="padding:8px 16px 0"><b style="font-size:13.5px;color:var(--ink2)">{{ group }}</b></div>
+<div class="wrap" style="padding:8px 16px 0"><b style="font-size:13.5px;color:var(--ink2)">{{ group }}</b><span class="muted" style="margin-left:6px">{{ items|length }} 家</span></div>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:8px 16px 4px">
   {% for p in items %}
-  <a class="card" href="{{ url_for('third_go', pid=p['id']) }}" style="padding:14px">
+  <a class="card" href="{{ url_for('third_go', pid=p['id']) }}" rel="noopener" style="padding:14px">
     <div style="width:34px;height:34px;border-radius:11px;background:var(--warn-soft);color:#a86800;display:grid;place-items:center;font-weight:800;margin-bottom:8px">{{ p['name'][:1] }}</div>
     <b style="font-size:14px">{{ p['name'] }}</b>
     <p class="muted" style="margin:4px 0 0;line-height:1.5">{{ p['intro'] or '点击进入' }}</p>
+    {% if p['clicks'] %}<p class="muted" style="margin:6px 0 0;font-size:11px">已点击 {{ p['clicks'] }} 次</p>{% endif %}
   </a>
   {% endfor %}
 </div>
 {% else %}
 <div class="empty"><div class="em">接</div>还没有上线的第三方服务</div>
 {% endfor %}
+
+<div class="wrap" style="padding:12px 16px 24px">
+  <a class="card" href="{{ url_for('partner_center') }}" style="padding:14px;display:block">
+    <b style="font-size:13.5px">我是校内商家，想入驻</b>
+    <p class="muted" style="margin:5px 0 0">提交服务名称、分类、介绍和外链，审核通过后出现在这里和首页。</p>
+  </a>
+</div>
 {% endblock %}

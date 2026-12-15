@@ -1,87 +1,81 @@
 <view class="wrap fs-{{fsLevel}}">
   <view wx:if="{{!logged}}" class="card center" bindtap="goLogin">
     <view class="title">未登录</view>
-    <view class="muted mt">点此登录，管理发布与订单</view>
+    <view class="muted mt8">点此登录，管理发布与订单</view>
   </view>
 
   <block wx:else>
-    <view class="card">
-      <view class="row">
-        <view class="avatar">{{avatar}}</view>
-        <view class="info">
-          <view class="title">{{user.nickname}}</view>
-          <view class="muted">{{user.username}}{{user.college? ' · '+user.college : ''}}</view>
+    <!-- 个人信息 -->
+    <view class="profile">
+      <view class="ava">{{avatar}}</view>
+      <view class="pinfo">
+        <view class="pname">
+          <text>{{user.nickname}}</text>
+          <text wx:if="{{roleCn}}" class="badge">{{roleCn}}</text>
+          <text wx:if="{{user.muted}}" class="badge">禁言中</text>
         </view>
-      </view>
-      <view class="divider"></view>
-      <view class="wallet">
-        <view class="w"><view class="wv">¥{{user.balance}}</view><view class="muted">可用余额</view></view>
-        <view class="w"><view class="wv">¥{{user.frozen}}</view><view class="muted">冻结中</view></view>
+        <view class="psig">{{user.signature || '还没写个人签名'}}</view>
+        <view class="psch">{{schoolName}}{{user.college ? ' · ' + user.college : ''}}</view>
       </view>
     </view>
 
-    <view class="card">
-      <view class="stats">
-        <view class="s"><view class="sv">{{stat.pub}}</view><view class="muted">发布</view></view>
-        <view class="s"><view class="sv">{{stat.buy}}</view><view class="muted">买入</view></view>
-        <view class="s"><view class="sv">{{stat.sell}}</view><view class="muted">卖出</view></view>
-        <view class="s"><view class="sv">{{stat.help}}</view><view class="muted">接单</view></view>
+    <!-- 校园条 -->
+    <view class="school-bar" bindtap="goSchools">
+      <view class="sb-ico">校</view>
+      <view class="sb-main">
+        <view class="sb-name">{{schoolName}}</view>
+        <view class="sb-sub">已加入 {{nSchools}} 个校园 · 点击切换 / 加入更多</view>
+      </view>
+      <view class="sb-go">管理 ›</view>
+    </view>
+
+    <!-- 钱包 -->
+    <view class="money-card">
+      <view class="amts">
+        <view class="amt"><view class="amtn">¥{{user.balance}}</view><view class="amtsub">可用余额</view></view>
+        <view class="amt"><view class="amtn">¥{{user.frozen}}</view><view class="amtsub">冻结中</view></view>
+      </view>
+      <view class="ops">
+        <view class="op primary" data-url="/pages/wallet/wallet" bindtap="goPage">充值</view>
+        <view class="op ghost" data-url="/pages/wallet/wallet" bindtap="goPage">提现</view>
+        <view class="op ghost" data-url="/pages/wallet/wallet" bindtap="goPage">明细</view>
       </view>
     </view>
 
-    <view class="card nav">
-      <view class="navrow" data-url="/pages/wallet/wallet" bindtap="goPage"><text>我的钱包</text><text class="muted">充值与提现 ›</text></view>
-      <view class="navrow" data-url="/pages/schools/schools" bindtap="goPage"><text>我的校园</text><text class="muted">切换 / 加入更多 ›</text></view>
-      <view class="navrow" data-url="/pages/orders/orders" bindtap="goPage"><text>我的订单</text><text class="muted">买到的 / 卖出的 ›</text></view>
-      <view class="navrow" data-url="/pages/helps/helps" bindtap="goPage"><text>我的求助</text><text class="muted">发布的 / 接的 ›</text></view>
-      <view class="navrow" data-url="/pages/partner/partner" bindtap="goPage"><text>第三方接入</text><text class="muted">申请接入入口 ›</text></view>
-      <view class="navrow" data-url="/pages/settings/settings" bindtap="goPage"><text>设置</text><text class="muted">昵称 / 密码 / 实名 ›</text></view>
-    </view>
-
-    <view class="card" wx:if="{{isAdmin}}">
-      <view class="label">管理员后台</view>
-      <view class="adminrow" data-tab="audit" bindtap="openAdmin">
-        <text>内容审核</text><text class="muted">待审核内容通过 / 驳回</text>
+    <!-- 菜单 -->
+    <view class="menu">
+      <view class="mrow" data-url="/pages/helps/helps" bindtap="goPage">
+        <view class="mi">发</view><text class="ml">我的发布</text><text class="mr">{{stat.pub}} ›</text>
       </view>
-      <view class="adminrow" data-tab="pay" bindtap="openAdmin">
-        <text>支付与小程序配置</text><text class="muted">AppID、AppSecret、微信支付</text>
+      <view class="mrow" bindtap="goSchools">
+        <view class="mi">校</view><text class="ml">我的校园</text><text class="mr">{{nSchools}} 个 ›</text>
       </view>
-      <view class="adminrow" data-tab="cats" bindtap="openAdmin">
-        <text>分类管理</text><text class="muted">增删分类、显隐</text>
+      <view class="mrow" data-url="/pages/orders/orders?role=buy" bindtap="goPage">
+        <view class="mi">买</view><text class="ml">我买到的</text><text class="mr">{{stat.buy}} ›</text>
       </view>
-      <view class="adminrow" data-tab="notice" bindtap="openAdmin">
-        <text>发布公告</text><text class="muted">推送全体用户</text>
+      <view class="mrow" data-url="/pages/orders/orders?role=sell" bindtap="goPage">
+        <view class="mi">卖</view><text class="ml">我卖出的</text><text class="mr">{{stat.sell}} ›</text>
       </view>
-      <view class="adminrow" data-tab="users" bindtap="openAdmin">
-        <text>用户管理</text><text class="muted">封禁 / 解封</text>
+      <view class="mrow" data-url="/pages/helps/helps?tab=help" bindtap="goPage">
+        <view class="mi">助</view><text class="ml">我的求助与帮助</text><text class="mr">{{stat.help}} ›</text>
       </view>
-      <view class="adminrow" data-tab="withdraw" bindtap="openAdmin">
-        <text>提现审核</text><text class="muted">打款 / 驳回</text>
+      <view class="mrow" data-url="/pages/partner/partner" bindtap="goPage">
+        <view class="mi">接</view><text class="ml">第三方接入</text><text class="mr">{{isStaff ? '管理 ›' : '申请 ›'}}</text>
       </view>
-      <view class="adminrow" data-tab="partner" bindtap="openAdmin">
-        <text>第三方申请</text><text class="muted">通过 / 拒绝</text>
+      <view wx:if="{{isStaff}}" class="mrow" bindtap="openAdmin">
+        <view class="mi">审</view><text class="ml">校园治理台</text><text class="mr">{{schoolName}} ›</text>
       </view>
-      <view class="adminrow" data-tab="dispute" bindtap="openAdmin">
-        <text>纠纷订单</text><text class="muted">退款中订单</text>
+      <view class="mrow" data-url="/pages/settings/settings" bindtap="goPage">
+        <view class="mi">设</view><text class="ml">设置</text><text class="mr">›</text>
       </view>
     </view>
 
-    <view class="label">我的发布</view>
-    <view wx:for="{{items}}" wx:key="id" class="card item" data-id="{{item.id}}" bindtap="goDetail">
-      <view class="row between">
-        <text class="tag">{{item.form_cn}}</text>
-        <text class="muted">{{item.audit_cn}} · {{item.status=='open'?'进行中':'已结束'}}</text>
-      </view>
-      <view class="body ell">{{item.body}}</view>
-      <view class="row between">
-        <text class="muted" wx:if="{{item.price>0}}">¥{{item.price}}</text>
-        <text class="muted" wx:elif="{{item.reward>0}}">悬赏 ¥{{item.reward}}</text>
-        <text class="muted" wx:else>无金额</text>
-        <view class="btn small plain" wx:if="{{item.can_bump}}" data-id="{{item.id}}" catchtap="bump">刷新排前</view>
+    <view class="menu">
+      <view class="mrow" bindtap="logout">
+        <view class="mi">退</view><text class="ml">退出登录</text>
       </view>
     </view>
-    <view wx:if="{{items.length==0}}" class="empty">还没有发布</view>
 
-    <view class="btn gray mt2" bindtap="logout">退出登录</view>
+    <view class="foot">校园集市 V2 · 交易与悬赏均由平台托管资金</view>
   </block>
 </view>

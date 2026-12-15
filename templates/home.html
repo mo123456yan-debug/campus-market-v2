@@ -13,14 +13,14 @@
   <input type="text" name="q" value="{{ q }}" placeholder="搜闲置、求助、代取…" style="height:40px">
 </form>
 
-{% if g.user %}
+{% if g.user and not myschool %}
 <a class="school-bar" href="{{ url_for('my_schools') }}">
   <span class="sb-ico">校</span>
   <span class="sb-main">
-    <b>{{ myschool['name'] if myschool else '还没选择学校' }}</b>
-    <em>已加入 {{ n_joined }} 个校园 · 点击查看 / 切换 / 加入更多</em>
+    <b>还没选择学校</b>
+    <em>选择后只看本校内容，之后可随时切换</em>
   </span>
-  <span class="sb-go">{{ '切换' if n_joined > 1 else '管理' }} ›</span>
+  <span class="sb-go">去选择 ›</span>
 </a>
 {% endif %}
 

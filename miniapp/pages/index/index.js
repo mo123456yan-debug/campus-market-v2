@@ -2,7 +2,9 @@
  * 首页：分类、搜索、第三方服务、内容流。注意 - 不要在这里做鉴权跳转，游客也能看首页。
  */
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 Page({
+  behaviors: [fontBehavior],
   data: { cats: [], cat: 0, q: '', items: [], notices: [], partners: [], pTotal: 0, loading: false, logged: false,
     mySchool: '', nSchools: 0, nickname: '' },
   onLoad() {

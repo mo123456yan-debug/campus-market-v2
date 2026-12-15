@@ -1,38 +1,38 @@
 .searchbar { margin-bottom: 16rpx; }
 .schoolbar { display: flex; align-items: center; background: #fff; border-radius: 16rpx; padding: 20rpx 24rpx; margin-bottom: 16rpx; }
-.schoolbar-ico { width: 56rpx; height: 56rpx; line-height: 56rpx; text-align: center; border-radius: 16rpx; background: #2f6bff; color: #fff; font-weight: 700; font-size: 26rpx; margin-right: 16rpx; }
+.schoolbar-ico { width: 56rpx; height: 56rpx; line-height: 56rpx; text-align: center; border-radius: 16rpx; background: #2f6bff; color: #fff; font-weight: 700; font-size: calc(26rpx * var(--fs, 1)); margin-right: 16rpx; }
 .schoolbar-main { flex: 1; }
-.schoolbar-name { display: block; font-size: 28rpx; font-weight: 600; }
-.schoolbar-go { font-size: 24rpx; color: #2f6bff; font-weight: 600; }
-.search { background: #fff; border-radius: 40rpx; padding: 18rpx 28rpx; font-size: 26rpx; }
+.schoolbar-name { display: block; font-size: calc(28rpx * var(--fs, 1)); font-weight: 600; }
+.schoolbar-go { font-size: calc(24rpx * var(--fs, 1)); color: #2f6bff; font-weight: 600; }
+.search { background: #fff; border-radius: 40rpx; padding: 18rpx 28rpx; font-size: calc(26rpx * var(--fs, 1)); }
 .cats { white-space: nowrap; margin-bottom: 16rpx; }
-.cat { display: inline-block; padding: 10rpx 26rpx; background: #fff; border-radius: 30rpx; margin-right: 14rpx; font-size: 26rpx; color: #666; }
+.cat { display: inline-block; padding: 10rpx 26rpx; background: #fff; border-radius: 30rpx; margin-right: 14rpx; font-size: calc(26rpx * var(--fs, 1)); color: #666; }
 .cat.on { background: #1a1a1a; color: #fff; }
-.notice { background: #fffbe6; border-radius: 12rpx; padding: 18rpx 22rpx; font-size: 24rpx; color: #8a6d3b; margin-bottom: 16rpx; }
+.notice { background: #fffbe6; border-radius: 12rpx; padding: 18rpx 22rpx; font-size: calc(24rpx * var(--fs, 1)); color: #8a6d3b; margin-bottom: 16rpx; }
 .notice-t { font-weight: 600; margin-right: 10rpx; }
 .item { background: #fff; border-radius: 16rpx; padding: 26rpx 24rpx; margin-bottom: 18rpx; }
 .item .body { margin: 14rpx 0 16rpx; }
-.meta { font-size: 22rpx; }
-.loginbar { text-align: center; color: #666; font-size: 24rpx; padding: 24rpx; background: #fff; border-radius: 16rpx; }
+.meta { font-size: calc(22rpx * var(--fs, 1)); }
+.loginbar { text-align: center; color: #666; font-size: calc(24rpx * var(--fs, 1)); padding: 24rpx; background: #fff; border-radius: 16rpx; }
 .third { padding: 8rpx 24rpx 0; }
 .third-head { display: flex; align-items: center; justify-content: space-between; padding: 8rpx 0; }
-.third-t { font-size: 26rpx; font-weight: 600; color: #333; }
+.third-t { font-size: calc(26rpx * var(--fs, 1)); font-weight: 600; color: #333; }
 .third-scroll { white-space: nowrap; }
 .third-card { display: inline-block; width: 300rpx; vertical-align: top; margin-right: 16rpx; padding: 20rpx; background: #fff; border-radius: 20rpx; box-sizing: border-box; }
-.third-ico { width: 60rpx; height: 60rpx; line-height: 60rpx; text-align: center; border-radius: 18rpx; background: #fff5e6; color: #a86800; font-weight: 700; font-size: 28rpx; }
-.third-name { display: block; margin-top: 12rpx; font-size: 26rpx; font-weight: 600; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.third-intro { display: block; margin-top: 6rpx; font-size: 22rpx; color: #888; line-height: 1.4; white-space: normal; height: 62rpx; overflow: hidden; }
-.third-tag { display: inline-block; margin-top: 10rpx; padding: 4rpx 12rpx; border-radius: 8rpx; background: #f1f4fa; color: #55607a; font-size: 20rpx; }
+.third-ico { width: 60rpx; height: 60rpx; line-height: 60rpx; text-align: center; border-radius: 18rpx; background: #fff5e6; color: #a86800; font-weight: 700; font-size: calc(28rpx * var(--fs, 1)); }
+.third-name { display: block; margin-top: 12rpx; font-size: calc(26rpx * var(--fs, 1)); font-weight: 600; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.third-intro { display: block; margin-top: 6rpx; font-size: calc(22rpx * var(--fs, 1)); color: #888; line-height: 1.4; white-space: normal; height: 62rpx; overflow: hidden; }
+.third-tag { display: inline-block; margin-top: 10rpx; padding: 4rpx 12rpx; border-radius: 8rpx; background: #f1f4fa; color: #55607a; font-size: calc(20rpx * var(--fs, 1)); }
 
 /* 顶部一行：左品牌 / 中当前校园 / 右用户名（与网页版一致） */
 .topbar{display:flex;align-items:center;justify-content:space-between;position:relative;
   padding:16rpx 24rpx 8rpx;background:#fff}
 .tb-brand{display:flex;align-items:center;gap:10rpx}
 .tb-logo{width:44rpx;height:44rpx;border-radius:14rpx;background:linear-gradient(135deg,#3b6ef6,#79a4ff);
-  color:#fff;font-size:22rpx;font-weight:800;display:flex;align-items:center;justify-content:center}
-.tb-name{font-size:30rpx;font-weight:800;letter-spacing:-1rpx;color:#101828}
+  color:#fff;font-size: calc(22rpx * var(--fs, 1));font-weight:800;display:flex;align-items:center;justify-content:center}
+.tb-name{font-size: calc(30rpx * var(--fs, 1));font-weight:800;letter-spacing:-1rpx;color:#101828}
 .tb-school{position:absolute;left:50%;transform:translateX(-50%);max-width:44%;
-  display:flex;align-items:center;gap:4rpx;font-size:24rpx;font-weight:700;color:#101828;
+  display:flex;align-items:center;gap:4rpx;font-size: calc(24rpx * var(--fs, 1));font-weight:700;color:#101828;
   background:#f2f5fb;padding:8rpx 16rpx;border-radius:20rpx;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.tb-chev{font-size:18rpx;color:#98a2b3}
-.tb-me{font-size:26rpx;color:#344054;max-width:150rpx;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tb-chev{font-size: calc(18rpx * var(--fs, 1));color:#98a2b3}
+.tb-me{font-size: calc(26rpx * var(--fs, 1));color:#344054;max-width:150rpx;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

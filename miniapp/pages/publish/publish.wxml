@@ -12,7 +12,7 @@
   <view class="card">
     <view class="label">想说的话</view>
     <textarea class="ta" placeholder="写清楚要卖/要帮忙的内容、时间地点、价格…" value="{{text}}" bindinput="onText" maxlength="800" />
-    <view class="muted">标题自动取正文前 40 字</view>
+    <view class="muted">标题自动取正文前 40 字；有需要会在「消息」里私信你</view>
   </view>
 
   <view class="card" wx:if="{{form=='trade'}}">
@@ -21,16 +21,15 @@
   </view>
 
   <view class="card" wx:if="{{form=='help'}}">
-    <view class="row between"><text class="label">悬赏</text><input class="input s" type="digit" placeholder="0 表示纯互助" value="{{reward}}" bindinput="onReward" /></view>
-    <view class="row between mt"><text class="label">名额</text><input class="input s" type="number" placeholder="1" value="{{quota}}" bindinput="onQuota" /></view>
-    <view class="row between mt"><text class="label">截止</text><input class="input s wide" placeholder="如 本周五" value="{{deadline}}" bindinput="onDeadline" /></view>
-  </view>
-
-  <view class="card">
-    <view class="label">联系方式（选填）</view>
-    <input class="input" placeholder="微信 / 手机 / QQ" value="{{contact}}" bindinput="onContact" />
+    <view class="row between"><text class="label">需要人数</text><input class="input s" type="number" placeholder="1" value="{{quota}}" bindinput="onQuota" /></view>
+    <view class="row between mt"><text class="label">单人报酬</text><input class="input s" type="digit" placeholder="必填，如 5.00" value="{{reward}}" bindinput="onReward" /></view>
+    <view class="row between mt"><text class="label">接单截止</text><input class="input s wide" placeholder="2026-12-30" value="{{deadline}}" bindinput="onDeadline" /></view>
+    <view class="payline">
+      <text>发布即托管到平台：{{quota}} 人 × ¥{{reward || 0}} = <text class="money">¥{{total}}</text></text>
+    </view>
+    <view class="muted">余额 ¥{{balance}} · 接单完成才打款给接单人，到期没接满自动退回</view>
   </view>
 
   <view class="btn" bindtap="submit">{{submitting? '提交中…' : '提交发布'}}</view>
-  <view class="muted center">发布后需管理员审核，通过即在首页展示</view>
+  <view class="muted center">报酬类帖子必须托管成功才算发布成功</view>
 </view>

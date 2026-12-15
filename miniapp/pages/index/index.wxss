@@ -14,15 +14,23 @@
 .item .body { margin: 14rpx 0 16rpx; }
 .meta { font-size: calc(22rpx * var(--fs, 1)); }
 .loginbar { text-align: center; color: #666; font-size: calc(24rpx * var(--fs, 1)); padding: 24rpx; background: #fff; border-radius: 16rpx; }
-.third { padding: 8rpx 24rpx 0; }
-.third-head { display: flex; align-items: center; justify-content: space-between; padding: 8rpx 0; }
-.third-t { font-size: calc(26rpx * var(--fs, 1)); font-weight: 600; color: #333; }
-.third-scroll { white-space: nowrap; }
-.third-card { display: inline-block; width: 300rpx; vertical-align: top; margin-right: 16rpx; padding: 20rpx; background: #fff; border-radius: 20rpx; box-sizing: border-box; }
-.third-ico { width: 60rpx; height: 60rpx; line-height: 60rpx; text-align: center; border-radius: 18rpx; background: #fff5e6; color: #a86800; font-weight: 700; font-size: calc(28rpx * var(--fs, 1)); }
-.third-name { display: block; margin-top: 12rpx; font-size: calc(26rpx * var(--fs, 1)); font-weight: 600; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.third-intro { display: block; margin-top: 6rpx; font-size: calc(22rpx * var(--fs, 1)); color: #888; line-height: 1.4; white-space: normal; height: 62rpx; overflow: hidden; }
-.third-tag { display: inline-block; margin-top: 10rpx; padding: 4rpx 12rpx; border-radius: 8rpx; background: #f1f4fa; color: #55607a; font-size: calc(20rpx * var(--fs, 1)); }
+/* 首页只保留一条“拓展功能”入口，服务卡片归拓展功能页 */
+.third-entry {
+  display: flex; align-items: center;
+  background: #fff; border-radius: 12rpx;
+  padding: 18rpx 22rpx; margin-bottom: 16rpx;
+}
+.te-l {
+  flex-shrink: 0; margin-right: 12rpx; padding: 2rpx 10rpx;
+  border-radius: 6rpx; background: #eef2ff; color: #3b6ef6;
+  font-size: calc(22rpx * var(--fs, 1)); font-weight: 600;
+}
+.te-t {
+  flex: 1; min-width: 0; color: #333;
+  font-size: calc(24rpx * var(--fs, 1));
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.te-go { flex-shrink: 0; margin-left: 8rpx; color: #bbb; font-size: calc(26rpx * var(--fs, 1)); }
 
 /* 顶部一行：左品牌 / 中当前校园 / 右用户名（与网页版一致） */
 .topbar{display:flex;align-items:center;justify-content:space-between;position:relative;

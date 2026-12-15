@@ -12,19 +12,49 @@
     <b class="prof-nick">{{ u['nickname'] }}</b>
     <div class="prof-sig">{{ u['signature'] or '这个人很懒，还没写签名' }}</div>
     <div class="prof-meta">
-      {{ u['school'] or '未填写学校' }}{% if u['college'] %} · {{ u['college'] }}{% endif %}
-      · 加入 {{ u['created_at'][:10] if u['created_at'] else '' }}
+      {% if u['college'] %}{{ u['college'] }} · {% endif %}加入 {{ u['created_at'][:10] if u['created_at'] else '' }}
     </div>
   </div>
   {% if is_self %}<a class="btn ghost sm" href="{{ url_for('settings') }}">编辑</a>{% endif %}
 </div>
 
+<div class="sec-h">加入的校园 <span class="muted">{{ schools|length }}</span></div>
+<div class="school-chips">
+  {% for s in schools %}
+  <a class="school-chip" href="{{ url_for('school_home', sid=s['id']) }}">{{ s['name'] }} <i>›</i></a>
+  {% else %}
+  <span class="muted" style="font-size:13px">还没有加入任何校园</span>
+  {% endfor %}
+</div>
+
 <div class="rep-row">
-  <div class="rep-cell"><b>{{ rep['score'] }}</b><span>综合信用 · {{ rep['level'] }}</span></div>
+  <div class="rep-cell">
+    <b>{% if rep['reviews'] %}{{ rep['score'] }}{% else %}—{% endif %}</b>
+    <span>信用分 · {{ rep['level'] }}</span>
+  </div>
+  <div class="rep-cell"><b>{{ rep['stars'] if rep['reviews'] else '—' }}</b><span>平均星级{{ '（' ~ rep['reviews'] ~ ' 条）' if rep['reviews'] else '' }}</span></div>
   <div class="rep-cell"><b>{{ rep['trade'] }}</b><span>成交笔数</span></div>
   <div class="rep-cell"><b>{{ rep['help'] }}</b><span>互助完成</span></div>
-  <div class="rep-cell"><b>{{ rep['disputes'] }}</b><span>纠纷</span></div>
 </div>
+<div class="muted" style="padding:0 16px 6px;font-size:12px">
+  信用分 = 全部已加入校园内收到的交易/互助五星评价平均分 × 20；纠纷 {{ rep['disputes'] }} 笔单列，不参与打分。
+</div>
+
+{% if revs %}
+<div class="sec-h">收到的评价</div>
+<div class="rev-list">
+  {% for r in revs %}
+  <div class="rev-item">
+    <div class="rev-head">
+      <b>{{ r['nickname'] }}</b>
+      <span class="rev-stars">{{ '★' * r['stars'] }}{{ '☆' * (5 - r['stars']) }}</span>
+      <span class="muted">{{ r['created_at'][5:16] }}</span>
+    </div>
+    {% if r['comment'] %}<div class="rev-body">{{ r['comment'] }}</div>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
 
 <div class="sec-h">TA 的发布 <span class="muted">{{ items|length }}</span></div>
 

@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <!-- 新增店铺 -->
   <block wx:if="{{isNew}}">
     <view class="h1">添加一家门店</view>

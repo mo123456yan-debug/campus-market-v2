@@ -1,6 +1,8 @@
 const api = require('../../utils/api')
+const fontBehavior = require('../../utils/fontmode.js')
 const ST = { working: '履约中', submitted: '待确认', done: '已结算', closed: '已关闭' }
 Page({
+  behaviors: [fontBehavior],
   data: { mine: [], took: [], tab: 'mine' },
   onShow() { this.load() },
   load() {

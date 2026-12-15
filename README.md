@@ -149,7 +149,7 @@ miniapp/
 1. 打开微信开发者工具 → 导入项目 → 选择 `campus-v2/miniapp` 目录。
 2. AppID 选「测试号」或点「使用游客模式」；`project.config.json` 里的 `touristappid` 是占位。
 3. 详情 → 本地设置 → 勾选 **不校验合法域名、web-view（业务域名）、TLS 版本以及 HTTPS 证书**。
-4. 编译。首页会直接拉取线上数据（`app.js` 里 `baseUrl: 'https://t-dd2nafn4.go.altare.global'`）。
+4. 编译。首页会直接拉取线上数据（`app.js` 里 `baseUrl: 'https://campus-market-v2.go.altare.global'`）。
 5. 用网页版已注册的账号登录，例如 `wang / 123456`。
 
 ### 要正式发布，绕不过这三件事

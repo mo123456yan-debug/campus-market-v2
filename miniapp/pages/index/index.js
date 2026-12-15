@@ -3,14 +3,29 @@
  */
 const api = require('../../utils/api')
 Page({
-  data: { cats: [], cat: 0, q: '', items: [], notices: [], partners: [], pTotal: 0, loading: false, logged: false },
+  data: { cats: [], cat: 0, q: '', items: [], notices: [], partners: [], pTotal: 0, loading: false, logged: false,
+    mySchool: '', nSchools: 0 },
   onLoad() {
     this.setData({ logged: !!getApp().globalData.token })
     api.get('/api/cats').then(r => this.setData({ cats: r.items })).catch(() => {})
     this.loadPartners()
+    this.loadMine()
     this.load()
   },
-  onShow() { this.setData({ logged: !!getApp().globalData.token }) },
+  onShow() {
+    this.setData({ logged: !!getApp().globalData.token })
+    this.loadMine()
+  },
+  loadMine() {
+    if (!getApp().globalData.token) { this.setData({ mySchool: '', nSchools: 0 }); return }
+    api.get('/api/me').then(r => {
+      this.setData({
+        mySchool: (r.schools || []).filter(s => s.is_current).map(s => s.name)[0] || '还没选择学校',
+        nSchools: (r.schools || []).length
+      })
+    }).catch(() => {})
+  },
+  goSchools() { wx.navigateTo({ url: '/pages/schools/schools' }) },
   onPullDownRefresh() { this.loadPartners(); this.load(() => wx.stopPullDownRefresh()) },
   loadPartners() {
     api.get('/api/partners').then(r => {

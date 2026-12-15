@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ u['nickname'] }} 的主页 · 校园集市{% endblock %}
+{% block content %}
+
+<div class="prof">
+  {% if u['avatar'] %}
+    <img class="prof-ava" src="{{ u['avatar']|avatar_url }}" alt="">
+  {% else %}
+    <i class="prof-ava ava-txt">{{ u['nickname']|initial }}</i>
+  {% endif %}
+  <div class="prof-main">
+    <b class="prof-nick">{{ u['nickname'] }}</b>
+    <div class="prof-sig">{{ u['signature'] or '这个人很懒，还没写签名' }}</div>
+    <div class="prof-meta">
+      {{ u['school'] or '未填写学校' }}{% if u['college'] %} · {{ u['college'] }}{% endif %}
+      · 加入 {{ u['created_at'][:10] if u['created_at'] else '' }}
+    </div>
+  </div>
+  {% if is_self %}<a class="btn ghost sm" href="{{ url_for('settings') }}">编辑</a>{% endif %}
+</div>
+
+<div class="rep-row">
+  <div class="rep-cell"><b>{{ rep['score'] }}</b><span>综合信用 · {{ rep['level'] }}</span></div>
+  <div class="rep-cell"><b>{{ rep['trade'] }}</b><span>成交笔数</span></div>
+  <div class="rep-cell"><b>{{ rep['help'] }}</b><span>互助完成</span></div>
+  <div class="rep-cell"><b>{{ rep['disputes'] }}</b><span>纠纷</span></div>
+</div>
+
+<div class="sec-h">TA 的发布 <span class="muted">{{ items|length }}</span></div>
+
+<div class="feed">
+{% for it in items %}
+  <a class="pcard" href="{{ url_for('content_detail', cid=it['id']) }}">
+    {% if it['cover'] %}<img class="pc-img" src="{{ url_for('static', filename='uploads/' + it['cover']) }}" alt="">{% endif %}
+    <div class="pc-body">{{ it['body']|excerpt(96) if it['body'] else it['title'] }}</div>
+    <div class="pc-foot">
+      <span class="tag {{ 'mint' if it['form']=='help' else ('pri' if it['form']=='trade' else '') }}">{{ it['cat_name'] }}</span>
+      <span class="pc-time">{{ it['created_at'][5:16] }}</span>
+      <span class="pc-right">
+        {% if it['form'] == 'trade' %}<b class="price"><small>¥</small>{{ '%.2f'|format(it['min_price'] or 0) }}</b>
+        {% elif it['form'] == 'help' and it['reward'] and it['reward'] > 0 %}
+          <b class="reward">单人 ¥{{ '%.2f'|format(it['reward']) }} × {{ it['quota'] }}</b>{% endif %}
+        <span class="pc-views">{{ it['views'] }} 浏览</span>
+      </span>
+    </div>
+  </a>
+{% else %}
+  <div class="empty"><div class="em">空</div>还没有发布内容</div>
+{% endfor %}
+</div>
+{% endblock %}

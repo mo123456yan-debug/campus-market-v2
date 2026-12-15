@@ -1,0 +1,60 @@
+<view class="wrap">
+  <!-- 新增店铺 -->
+  <block wx:if="{{isNew}}">
+    <view class="h1">添加一家门店</view>
+    <view class="muted mb">只填店名也能提交；同名店铺会直接跳到它的页面，你在那里打分评价即可。</view>
+    <view class="card">
+      <input class="input" placeholder="店铺名称（必填，如：三食堂旁的牛肉面）" value="{{form.name}}" bindinput="onName" />
+      <picker range="{{kinds}}" value="{{kindIndex}}" bindchange="pickKind">
+        <view class="input mt">类型：{{kinds[kindIndex]}}</view>
+      </picker>
+      <input class="input mt" placeholder="位置（选填）" value="{{form.address}}" bindinput="onAddr" />
+      <input class="input mt" placeholder="一句话介绍（选填）" value="{{form.intro}}" bindinput="onIntro" />
+      <view class="btn mt2" bindtap="create">{{saving ? '提交中…' : '添加并去评价'}}</view>
+    </view>
+  </block>
+
+  <!-- 店铺详情 -->
+  <block wx:else>
+    <view class="card hero" wx:if="{{shop}}">
+      <view class="row">
+        <view class="logo">{{shop.name[0]}}</view>
+        <view class="hinfo">
+          <view class="hname">{{shop.name}}</view>
+          <view class="muted xs">{{shop.kind}}{{shop.address ? ' · ' + shop.address : ''}}</view>
+          <view class="muted xs" wx:if="{{shop.intro}}">{{shop.intro}}</view>
+        </view>
+      </view>
+      <view class="avgline" wx:if="{{stat.n}}">
+        <text class="avgnum">{{stat.avg}}</text><text class="muted">/5</text>
+        <text class="muted xs">{{stat.n}} 人评价 · 综合 {{stat.score}} 分</text>
+      </view>
+      <view class="avgline" wx:else>
+        <text class="avgnum none">暂无评分</text><text class="muted xs">来做第一个评价的人</text>
+      </view>
+    </view>
+
+    <view class="card mt">
+      <view class="label">你的评分（五星制）</view>
+      <view class="stars">
+        <view wx:for="{{starArr}}" wx:key="*this" class="star {{stars >= item ? 'on' : ''}}"
+              data-v="{{item}}" bindtap="pickStar">★</view>
+        <text class="muted xs">{{stars}} 星</text>
+      </view>
+      <textarea class="input mt" placeholder="环境、口味、价格、服务…说点对同学有用的" value="{{comment}}" bindinput="onComment" maxlength="500" />
+      <view class="btn mt2" bindtap="submit">{{saving ? '提交中…' : (mine ? '更新我的评价' : '发表评价')}}</view>
+      <view class="muted xs mt" wx:if="{{mine}}">你已评价过，再次提交会更新你的评价</view>
+    </view>
+
+    <view class="label mt">全部评价（{{reviews.length}}）</view>
+    <view wx:for="{{reviews}}" wx:key="index" class="card rev">
+      <view class="row between">
+        <text class="rname">{{item.nickname}}</text>
+        <text class="rstars">{{item.stars}} ★</text>
+      </view>
+      <view class="rbody">{{item.comment}}</view>
+      <view class="muted xs">{{item.time}}</view>
+    </view>
+    <view wx:if="{{!reviews.length}}" class="empty">还没有评价</view>
+  </block>
+</view>

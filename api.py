@@ -249,6 +249,19 @@ def user_profile(uid):
 
 
 # ---------------- 多校园 & 五星评价（小程序同步接口） ----------------
+@api_bp.get("/subscribe/config")
+def subscribe_config():
+    """小程序端取订阅消息模板 id，用于 wx.requestSubscribeMessage。"""
+    c = core()
+    db = c.get_db()
+    from wxmini import sub_conf
+    cf = sub_conf(db)
+    return ok(on=cf["wx_sub_on"] == "1",
+              tpl_order=cf["wx_sub_tpl_order"] or "",
+              tpl_notice=cf["wx_sub_tpl_notice"] or "",
+              page=cf["wx_sub_page"] or "pages/msg/msg")
+
+
 @api_bp.get("/schools")
 def schools():
     c = core()

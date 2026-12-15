@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view class="brand">
     <view class="logo">校园集市</view>
     <view class="muted">同校买卖 · 求助互助 · 还价成交</view>

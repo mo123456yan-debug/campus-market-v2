@@ -9,7 +9,7 @@
     <div class="r-s">{{ c['created_at'][:16] }} · 名额 {{ c['taken'] }}/{{ c['quota'] }}</div>
   </div>
   <div style="text-align:right">
-    {% if c['reward'] > 0 %}<div style="color:var(--mint);font-weight:800">¥{{ '%.2f'|format(c['reward']) }}</div>{% endif %}
+    {% if c['reward'] > 0 %}<div style="color:var(--mint);font-weight:800">¥{{ '%.2f'|format(c['reward']) }}<small>/人</small></div>{% endif %}
     <span class="tag {{ 'mint' if c['status']=='open' else '' }}">{{ '进行中' if c['status']=='open' else '已结束' }}</span>
   </div>
 </a>
@@ -19,17 +19,24 @@
 
 <div class="wrap" style="padding:14px 16px 4px"><h1 class="h1">我接的单</h1></div>
 {% for h in took %}
-<a class="row" href="{{ url_for('content_detail', cid=h['cid']) }}">
-  <div class="r-main">
+<div class="row">
+  <a class="r-main" href="{{ url_for('content_detail', cid=h['cid']) }}">
     <div class="r-t">{{ h['title'] }}</div>
     <div class="r-s">{{ h['created_at'][:16] }}</div>
-  </div>
+  </a>
   <div style="text-align:right">
     {% if h['reward'] > 0 %}<div style="color:var(--mint);font-weight:800">¥{{ '%.2f'|format(h['reward']) }}</div>{% endif %}
     <span class="tag {{ 'mint' if h['status']=='done' else ('warn' if h['status']=='submitted' else '') }}">
       {{ {'working':'进行中','submitted':'待确认','done':'已结算','closed':'已关闭'}[h['status']] }}</span>
+    {% if h['status'] == 'done' %}
+      {% if h['id'] in reviewed %}
+        <div class="muted" style="font-size:12px;margin-top:4px">已评价</div>
+      {% else %}
+        <a class="btn sm" style="margin-top:6px" href="{{ url_for('review', kind='help', rid=h['id']) }}">去评价</a>
+      {% endif %}
+    {% endif %}
   </div>
-</a>
+</div>
 {% else %}
 <div class="empty" style="padding:26px"><div class="em">帮</div>还没有接过单</div>
 {% endfor %}

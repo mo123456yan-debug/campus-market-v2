@@ -1,4 +1,4 @@
-<view class="wrap">
+<view class="wrap fs-{{fsLevel}}">
   <view class="topbar">
     <view class="tb-brand"><text class="tb-logo">集</text><text class="tb-name">校园集市</text></view>
     <view wx:if="{{logged}}" class="tb-school" bindtap="goSchools">

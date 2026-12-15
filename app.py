@@ -30,6 +30,10 @@ DB_PATH = os.path.join(DATA_DIR, "campus.db")
 UPLOAD_DIR = os.path.join(BASE_DIR, "static", "uploads")
 ALLOWED_EXT = {"png", "jpg", "jpeg", "gif", "webp"}
 
+# 只允许存在服务器端的密钥：任何客户端（网页 JS / 小程序）都不回传明文，
+# 后台保存时留空表示“不修改”。
+SECRET_KEYS = {"pay_epay_key", "pay_wx_apiv3", "wx_login_secret", "wx_mini_secret"}
+
 FEE_RATE = 0.05              # 平台抽成 5%
 ORDER_EXPIRE_MIN = 15        # 未支付订单自动关闭
 AUTO_CONFIRM_HOURS = 72      # 求助待确认自动结算
@@ -681,8 +685,15 @@ def schools_all():
 
 
 def schools_joinable():
-    """可注册 / 可加入：学校启用中，且至少有一个在岗合伙人"""
-    return [s for s in schools_all() if s["status"] == "on" and (s["partners"] or 0) > 0]
+    """可注册 / 可加入：学校启用中，且至少有一个在岗合伙人。
+
+    冷启动兜底：平台上还没有任何在岗合伙人时（刚清库上线的状态），
+    只按「学校启用中」开放，避免一个人都注册不进来、也进不了管理员视野。
+    一旦有合伙人入驻，就恢复“必须有合伙人”的严格规则。
+    """
+    pool = [s for s in schools_all() if s["status"] == "on"]
+    with_partner = [s for s in pool if (s["partners"] or 0) > 0]
+    return with_partner if with_partner else pool
 
 
 def school_by_id(sid):
@@ -2868,6 +2879,79 @@ def admin_school_save():
     return redirect(url_for("admin", tab="schools"))
 
 
+PURGE_TABLES = [
+    "payments", "wallet_logs", "wallets", "withdrawals", "offers", "messages",
+    "conversations", "help_orders", "orders", "help_req", "comments", "skus",
+    "trade_items", "contents", "reviews", "shop_reviews", "shops", "partners",
+    "announcements", "ban_requests", "api_tokens",
+]
+
+
+@app.route("/admin/maintenance/purge-demo", methods=["POST"])
+@admin_required
+def admin_purge_demo():
+    """正式上线前的清库：清空全部业务数据 + 非管理员账号，只留管理员与学校/分类配置。
+
+    要求：当前管理员重新输入密码 + 手输确认词，且先自动备份数据库文件。
+    """
+    import shutil
+
+    db = get_db()
+    pwd = request.form.get("password", "")
+    word = (request.form.get("confirm", "") or "").strip()
+    new_pwd = (request.form.get("new_password", "") or "").strip()
+    if not g.user["pwd_set"] or not check_password_hash(g.user["password_hash"], pwd):
+        flash("管理员密码不正确，未执行清理", "error")
+        return redirect(url_for("admin", tab="users"))
+    if word != "清除演示数据":
+        flash("确认词不正确（需手输：清除演示数据）", "error")
+        return redirect(url_for("admin", tab="users"))
+
+    backup = ""
+    try:
+        if os.path.exists(DB_PATH):
+            backup = DB_PATH + ".bak-" + datetime.now().strftime("%Y%m%d%H%M%S")
+            shutil.copy2(DB_PATH, backup)
+    except Exception as e:  # 备份失败就拒绝清理
+        flash("数据库备份失败，已中止：%s" % e, "error")
+        return redirect(url_for("admin", tab="users"))
+
+    admin_ids = [r["id"] for r in db.execute("SELECT id FROM users WHERE role='admin'").fetchall()]
+    marks = ",".join("?" * len(admin_ids)) or "0"
+    removed = {}
+    for tb in PURGE_TABLES:
+        try:
+            removed[tb] = db.execute("DELETE FROM %s" % tb).rowcount
+        except Exception:
+            removed[tb] = 0
+    # 账号：只保留管理员
+    removed["users"] = db.execute(
+        "DELETE FROM users WHERE role<>'admin'").rowcount
+    # 校园关系：只保留管理员的归属
+    if admin_ids:
+        db.execute("DELETE FROM user_schools WHERE user_id NOT IN (%s)" % marks, tuple(admin_ids))
+    else:
+        db.execute("DELETE FROM user_schools")
+    # 测试用的学校清掉（名称含“测试”），并把已删学校的关系一并清空
+    gone = db.execute("SELECT id FROM schools WHERE name LIKE '%测试%'").fetchall()
+    for s in gone:
+        db.execute("DELETE FROM user_schools WHERE school_id=?", (s["id"],))
+        db.execute("DELETE FROM schools WHERE id=?", (s["id"],))
+    if new_pwd:
+        if len(new_pwd) < 8:
+            flash("新密码至少 8 位，密码未修改（其余清理已完成）", "error")
+        else:
+            db.execute("UPDATE users SET password_hash=? WHERE role='admin'",
+                       (generate_password_hash(new_pwd),))
+    db.commit()
+    kept = db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    flash("清理完成：删除内容 %s 条、订单 %s 笔、账号 %s 个、测试学校 %s 所；现存账号 %s 个（仅管理员）。数据库备份：%s"
+          % (removed.get("contents", 0), removed.get("orders", 0) + removed.get("help_orders", 0),
+             removed.get("users", 0), len(gone), kept, os.path.basename(backup) or "无"),
+          "ok")
+    return redirect(url_for("admin", tab="users"))
+
+
 @app.route("/admin/user/<int:uid>/edit", methods=["POST"])
 @admin_required
 def admin_user_edit(uid):
@@ -3284,6 +3368,8 @@ def admin_pay_save():
         db.execute("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
     for k in texts:
         v = request.form.get(k, "").strip()
+        if k in SECRET_KEYS and not v:
+            continue      # 密钥留空＝保持服务器上原值不变
         db.execute("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
     db.commit()
     flash("支付配置已保存", "ok")

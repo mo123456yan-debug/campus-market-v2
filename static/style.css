@@ -1,4 +1,4 @@
-﻿:root{
+:root{
   --bg:#f2f4f9; --card:#fff; --ink:#141a26; --ink2:#5c6478; --ink3:#98a0b2;
   --line:#e8ecf5; --pri:#3b6ef6; --pri-soft:#eaf0ff; --mint:#12b886; --mint-soft:#e7f8f1;
   --warn:#f08c00; --warn-soft:#fff5e6; --red:#e5484d; --red-soft:#fdecec;
@@ -435,3 +435,46 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
 .stars span{display:grid;place-items:center;width:42px;height:36px;border-radius:11px;
   border:1px solid var(--line);font-weight:700;color:var(--ink3);background:#fbfcff}
 .stars input:checked + span{background:#fff6e3;border-color:#f5c46b;color:#c98600}
+
+/* ===== 拓展功能（取消分类，按后台顺序纵向列表） ===== */
+.third-list{padding:8px 16px 4px;display:flex;flex-direction:column;gap:10px}
+.third-item{display:flex;align-items:center;gap:12px;padding:13px 14px;text-decoration:none}
+.third-logo{width:42px;height:42px;flex:none;border-radius:13px;background:var(--warn-soft);color:#a86800;
+  display:grid;place-items:center;font-weight:800;font-size:17px}
+.third-body{flex:1;min-width:0}
+.third-body b{font-size:14.5px;color:var(--ink)}
+.third-body p{margin:3px 0 0;font-size:12.5px;line-height:1.5;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.third-arrow{color:var(--ink3);font-size:20px;font-weight:700;flex:none}
+
+/* ===== 校园周边 ===== */
+.shop-list{padding:10px 16px 4px;display:flex;flex-direction:column;gap:10px}
+.shop-row{display:flex;align-items:center;gap:12px;padding:12px 14px;text-decoration:none}
+.shop-logo{width:42px;height:42px;flex:none;border-radius:13px;background:#eef3ff;color:#2f6bff;
+  display:grid;place-items:center;font-weight:800;font-size:17px}
+.shop-logo.big{width:54px;height:54px;font-size:21px;border-radius:16px}
+.shop-info{flex:1;min-width:0}
+.shop-name{font-size:14.5px;font-weight:700;color:var(--ink)}
+.shop-name.lg{font-size:17px}
+.shop-score{text-align:right;flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.shop-score b{font-size:19px;color:#f5a623;line-height:1.1}
+.shop-score b.none{color:var(--ink3);font-size:14px}
+.stars-mini{display:inline-flex;gap:1px;font-size:11px;color:#d8dde8}
+.stars-mini i{font-style:normal}
+.stars-mini i.on{color:#f5a623}
+.stars-mini.lg-stars{font-size:14px}
+.shop-hero{padding:14px}
+.shop-hero-top{display:flex;align-items:center;gap:12px}
+.shop-avg{margin-top:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.shop-avg b{font-size:26px;color:#f5a623;line-height:1}
+.shop-avg b.none{font-size:15px;color:var(--ink3)}
+.xs{font-size:11.5px}
+
+/* 五星单选 */
+.star-pick{display:flex;align-items:center;gap:4px;margin-top:8px}
+.star-pick label{cursor:pointer}
+.star-pick input{display:none}
+.star-pick i{font-style:normal;font-size:26px;color:#dfe4ee;transition:color .12s}
+.star-pick input:checked + i{color:#f5a623}
+.star-pick i.on{color:#f5a623}
+.star-pick #starnum{margin-left:8px}

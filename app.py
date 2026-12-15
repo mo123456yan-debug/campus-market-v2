@@ -489,6 +489,7 @@ def inject():
     return {"FORMS": FORMS, "CONDITIONS": CONDITIONS, "FEE_PCT": int(FEE_RATE * 100),
             "unread_total": unread, "now_str": now(), "roles": ROLES,
             "muted": is_muted(g.get("user")),
+            "nav_school": current_school(g.get("user")) if g.get("user") else None,
             "can_mod": bool(g.get("user")) and g.user["role"] in ("admin", "partner")}
 
 

@@ -1,8 +1,10 @@
 const api = require('../../utils/api')
 const sub = require('../../utils/subscribe')
+const fontBehavior = require('../../utils/fontmode.js')
 const ORDER_ST = { unpaid: '待付款', paid: '待交付', shipped: '待收货', done: '已完成', closed: '已关闭', refunding: '退款中', refunded: '已退款' }
 const HELP_ST = { working: '履约中', submitted: '待确认', done: '已结算' }
 Page({
+  behaviors: [fontBehavior],
   data: { orders: [], helps: [], offers: [], deals: [], others: [], open: false, logged: false, st: {} },
   onShow() {
     if (this.getTabBar && this.getTabBar()) this.getTabBar().setSelected(4)
